@@ -344,6 +344,11 @@
             <sha256 value="5da371da3d474b13c6c79088bf2c53d84b0b7ab2c92971219bcd1cb3ad159ce6" origin="Verified against Maven Central, 2026-11-14 (Windows CI build fix)"/>
          </artifact>
       </component>
+      <component group="org.jetbrains.compose.desktop" name="desktop-jvm-linux-x64" version="1.7.3">
+         <artifact name="desktop-jvm-linux-x64-1.7.3.pom">
+            <sha256 value="06d067db8574947d10d58c7ebf1185e0d15555812af66cd2ab3ae585f4b65291" origin="Verified against Maven Central, 2026-11-14 (Desktop 1.0.1 deb build fix)"/>
+         </artifact>
+      </component>
       <component group="org.jetbrains.compose.desktop" name="desktop-jvm-windows-x64" version="1.7.3">
          <artifact name="desktop-jvm-windows-x64-1.7.3.pom">
             <sha256 value="fd2a4423351ae25a34319ade123b163847df389ad69ef216b081ef93867797da" origin="Verified against Maven Central, 2026-11-14 (Windows CI build fix)"/>
