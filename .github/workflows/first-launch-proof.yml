@@ -18,15 +18,15 @@ jobs:
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
           New-Item -ItemType Directory -Force -Path 'dl' | Out-Null
           "PROOF_OUT=$outDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          $expected = 'beb00bd1a92c60c61d16d4bbd964eca729bc1cab644a0956075aa0c8b3724dc8'
-          gh release download desktop-v1.0.2 --repo ${{ github.repository }} --pattern 'Sentinel-Academy-Desktop-1.0.2.exe' --dir dl
+          $expected = 'ae92690bcbe18420a9bb1f4bacc3311d9ba662b77f83b9e96baf888562f17545'
+          gh release download desktop-v1.0.3 --repo ${{ github.repository }} --pattern 'Sentinel-Academy-Desktop-1.0.3.exe' --dir dl
           if ($LASTEXITCODE -ne 0) { throw "gh release download failed: $LASTEXITCODE" }
-          $exePath = Join-Path $PWD 'dl\Sentinel-Academy-Desktop-1.0.2.exe'
+          $exePath = Join-Path $PWD 'dl\Sentinel-Academy-Desktop-1.0.3.exe'
           if (-not (Test-Path $exePath)) { throw "downloaded installer not found at $exePath" }
-          $relJson = gh api "repos/${{ github.repository }}/releases/tags/desktop-v1.0.2"
+          $relJson = gh api "repos/${{ github.repository }}/releases/tags/desktop-v1.0.3"
           if ($LASTEXITCODE -ne 0) { throw "gh api release lookup failed: $LASTEXITCODE" }
           $rel = $relJson | ConvertFrom-Json
-          $asset = $rel.assets | Where-Object { $_.name -eq 'Sentinel-Academy-Desktop-1.0.2.exe' } | Select-Object -First 1
+          $asset = $rel.assets | Where-Object { $_.name -eq 'Sentinel-Academy-Desktop-1.0.3.exe' } | Select-Object -First 1
           if (-not $asset) { throw "release asset not found in API response" }
           $apiDigest = ([string]$asset.digest -replace '^sha256:', '').ToLower()
           $fileHash = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
@@ -46,7 +46,7 @@ jobs:
           $outDir = $env:PROOF_OUT
           if (-not $outDir) { $outDir = Join-Path $env:RUNNER_TEMP 'proof-out' }
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-          $installer = Join-Path $PWD 'dl\Sentinel-Academy-Desktop-1.0.2.exe'
+          $installer = Join-Path $PWD 'dl\Sentinel-Academy-Desktop-1.0.3.exe'
           $exeName = 'Sentinel Academy.exe'
           $pkg = 'Sentinel Academy'
           function Find-AppExe {
