@@ -486,11 +486,19 @@ jobs:
                 $inSignup = ($greenC -ge 0 -and $greenC -lt 1500)
                 Result 'signup_mode_after_fallback' $inSignup
               }
-              # Bounded catalog wait (~20s), polling with screenshots;
-              # the final poll frame is kept as 02-poll.png and the
-              # settled frame as 02-catalog.png.
+              # Bounded catalog wait, polling with screenshots; the
+              # final poll frame is kept as 02-poll.png and the
+              # settled frame as 02-catalog.png. Bound is 75s
+              # post-toggle (~160s post-launch): run 43700372077's
+              # shots at ~96s post-launch still showed the pre-catalog
+              # fallback rows ("Best Practice" / "Expert") with NO
+              # catalog-failure notice, i.e. the fetch (two transport
+              # attempts at 15s connect + 30s read worst case) had
+              # not resolved yet; this poll gives a slow-but-live
+              # fetch time to land and recompose to the catalog's
+              # full track names.
               $waited = 0
-              while ($waited -lt 20) {
+              while ($waited -lt 75) {
                 if ($ownerProc.HasExited) { Log "app exited during catalog wait"; break }
                 Start-Sleep -Seconds 5; $waited += 5
                 if (-not $ownerProc.HasExited) {
