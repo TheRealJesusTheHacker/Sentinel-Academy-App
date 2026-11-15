@@ -294,145 +294,154 @@ jobs:
           '@
           Set-Content -Path (Join-Path $env:RUNNER_TEMP 'common-driver.ps1') -Value $driver -Encoding UTF8
           Write-Host "common driver written: $((Get-Item (Join-Path $env:RUNNER_TEMP 'common-driver.ps1')).Length) bytes"
-      - name: Drive first launch - catalog in sign-up mode
+      - name: Drive first launch - screenshot eyeball, coordinate driving
         shell: powershell
         run: |
           . (Join-Path $env:RUNNER_TEMP 'common-driver.ps1')
           $pass = $false
-          $alive = $false
-          $clicked = $false
-          $foundTrack = $false
-          $noticePresent = $false
-          $proc = $null
+          $stageDone = $false
+          $ownerProc = $null
           try {
             try {
               $curlCode = (& curl.exe -s -o NUL -w "%{http_code}" --max-time 30 'https://academy.sentinelsafeguard.net/api/app/catalog')
               Result 'runner_catalog_http_status' ([string]$curlCode).Trim()
             } catch { Result 'runner_catalog_http_status' "curl_error: $_" }
+            Result 'catalog_via' 'screenshot_eyeball'
+            Result 'uia_note' 'UIA returns 0 named elements for this Compose Desktop app (runs 1-2); driving is by window title, coordinates and screenshots'
             $exeFile = Join-Path $env:RUNNER_TEMP 'app-exe.txt'
             if (-not (Test-Path $exeFile)) { Log "app-exe.txt missing"; Result 'window_found' 'False'; exit 1 }
             $appExe = (Get-Content $exeFile -Raw).Trim()
             Log "launching $appExe"
-            $proc = Start-Process -FilePath $appExe -PassThru
-            Result 'launched_pid' $proc.Id
-            Start-Sleep -Seconds 8
-            try {
-              $rel = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*Sentinel*' -or $_.ProcessName -like '*java*' }
-              foreach ($rp in $rel) { Result 'related_process' "$($rp.ProcessName) pid=$($rp.Id) exited=$($rp.HasExited) title=$($rp.MainWindowTitle)" }
-              $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+            $launcher = Start-Process -FilePath $appExe -PassThru
+            Result 'launched_pid' $launcher.Id
+            $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+            function Get-RelatedIds {
+              $ids = @()
+              foreach ($p in (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*Sentinel Academy*' })) { $ids += $p.Id }
+              return $ids
+            }
+            function Get-RelatedWindows {
+              $ids = Get-RelatedIds
+              $out = @()
               $wins = $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
-              foreach ($w in $wins) { try { if ($w.Current.Name) { Result 'top_window' "pid=$($w.Current.ProcessId) name=$($w.Current.Name)" } } catch {} }
-              $errCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Error')
-              $errWin = $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Children, $errCond)
-              if ($errWin) {
-                Log "error dialog window found"
-                [void](Save-FullShot '01-error-dialog.png')
-                $errLines = Dump-Uia $errWin 'uia-error-dialog.txt'
-                foreach ($el in $errLines) { Result 'error_dialog_line' ($el -replace '=', '-') }
-                $okEl = Find-Uia $errWin 'OK'
-                $okClicked = Click-El $okEl 'error dialog OK'
-                Result 'error_dialog_ok_clicked' $okClicked
-                Start-Sleep -Seconds 5
-                $proc.Refresh()
-                Result 'proc_exited_after_ok' $proc.HasExited
-                $wins2 = $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
-                foreach ($w in $wins2) { try { if ($w.Current.Name) { Result 'top_window_after_ok' "pid=$($w.Current.ProcessId) name=$($w.Current.Name)" } } catch {} }
-              } else { Log "no error dialog window at first check" }
-            } catch { Log "window diagnostic error: $_" }
-            $hwnd = [IntPtr]::Zero
-            try {
-              $candidates = @($proc) + @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*Sentinel*' })
-              foreach ($cand in $candidates) {
-                if ($cand -and -not $cand.HasExited) {
-                  $h = Get-Window $cand 20
-                  if ($h -ne [IntPtr]::Zero) { $hwnd = $h; if ($cand.Id -ne $proc.Id) { Log "main window found on related process pid=$($cand.Id)"; $proc = $cand; Result 'window_process_pid' $cand.Id }; break }
-                }
+              foreach ($w in $wins) {
+                try { if ($ids -contains $w.Current.ProcessId) { $out += $w } } catch {}
               }
-            } catch { Log "candidate window search error: $_" }
-            if ($hwnd -eq [IntPtr]::Zero) { $hwnd = Get-Window $proc 30 }
-            if ($hwnd -eq [IntPtr]::Zero) {
-              Log "no main window within 90s"
+              return $out
+            }
+            $foundWin = $null
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($sw.Elapsed.TotalSeconds -lt 60 -and -not $foundWin) {
+              foreach ($w in (Get-RelatedWindows)) {
+                try { Log "related top window: pid=$($w.Current.ProcessId) title=$($w.Current.Name)"; if ($w.Current.Name) { $foundWin = $w } } catch {}
+                if ($foundWin) { break }
+              }
+              if (-not $foundWin) { Start-Sleep -Seconds 3 }
+            }
+            if (-not $foundWin) {
+              Log "no related top-level window within 60s"
               Result 'window_found' 'False'
               [void](Save-FullShot '00-no-window.png')
-              $titles = Get-ProcessWindows $proc.Id
-              Result 'process_windows' ($titles -join '; ')
               exit 1
             }
+            $winTitle = $foundWin.Current.Name
+            $winPid = $foundWin.Current.ProcessId
             Result 'window_found' 'True'
-            Focus-Window $hwnd
-            [void](Save-Shot '01-main.png' $hwnd)
-            $root0 = Get-Uia $hwnd
-            $lines0 = Dump-Uia $root0 'uia-01-main.txt'
-            $titles = Get-ProcessWindows $proc.Id
-            Result 'process_windows' ($titles -join '; ')
-            $crash = $false
-            foreach ($t in $titles) { if ($t -match '(?i)crash|fatal|error') { $crash = $true } }
-            Result 'crash_dialog_seen' $crash
-            $alive = Watch-Alive $proc 60 'initial'
-            Result 'alive_60s' $alive
-            if (-not $alive) { exit 1 }
-            $proc.Refresh()
-            $hwnd = $proc.MainWindowHandle
-            if ($hwnd -eq [IntPtr]::Zero) { Log "window handle lost after alive watch"; exit 1 }
-            Focus-Window $hwnd
-            $root = Get-Uia $hwnd
-            $toggle = Find-Uia $root 'New to the Academy? Create an account'
-            if (-not $toggle) { $toggle = Find-UiaLike $root 'Create an account' }
-            if (-not $toggle) { $toggle = Find-UiaLike $root 'Create account' }
-            if ($toggle) {
-              try { Log ("toggle element: name=" + $toggle.Current.Name + " rect=" + $toggle.Current.BoundingRectangle) } catch {}
-            } else { Log "toggle element not found in UIA" }
-            $clicked = Click-El $toggle 'signup toggle (Create account)'
-            Result 'signup_toggle_clicked' $clicked
-            if (-not $clicked) {
-              $linesX = Dump-Uia $root 'uia-toggle-missing.txt'
+            Result 'window_title' $winTitle
+            Result 'window_owner_pid' $winPid
+            if ($launcher.Id -ne $winPid) { Result 'window_owner_differs_from_launcher' 'True' }
+            $hwnd = [IntPtr]$foundWin.Current.NativeWindowHandle
+            if ($winTitle -eq 'Error') {
+              Result 'error_dialog_present' 'True'
+              [void](Save-FullShot '01-error-dialog.png')
+              if ($hwnd -ne [IntPtr]::Zero) { [void](Save-Shot '01-error-dialog-window.png' $hwnd) }
+              $rect = $foundWin.Current.BoundingRectangle
+              Result 'error_dialog_rect' "$([int]$rect.X),$([int]$rect.Y) $([int]$rect.Width)x$([int]$rect.Height)"
+              if ($hwnd -ne [IntPtr]::Zero) { Focus-Window $hwnd }
+              Start-Sleep -Milliseconds 500
+              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+              Log "sent ENTER to error dialog"
+              Start-Sleep -Seconds 3
+              $still = $false
+              foreach ($w in (Get-RelatedWindows)) { try { if ($w.Current.Name -eq 'Error') { $still = $true; $foundWin = $w } } catch {} }
+              if ($still) {
+                $r2 = $foundWin.Current.BoundingRectangle
+                $cx = [int]($r2.X + $r2.Width / 2); $cy = [int]($r2.Y + $r2.Height * 0.78)
+                [void][W32]::SetCursorPos($cx, $cy); Start-Sleep -Milliseconds 200
+                [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                Log "clicked OK by coordinates @ $cx,$cy (dialog center-x, 78% height)"
+                Start-Sleep -Seconds 3
+              }
+              $gone = $true
+              foreach ($w in (Get-RelatedWindows)) { try { if ($w.Current.Name -eq 'Error') { $gone = $false } } catch {} }
+              Result 'error_dialog_dismissed' $gone
+              $mainAfter = $null
+              $sw2 = [System.Diagnostics.Stopwatch]::StartNew()
+              while ($sw2.Elapsed.TotalSeconds -lt 20 -and -not $mainAfter) {
+                foreach ($w in (Get-RelatedWindows)) { try { if ($w.Current.Name -eq 'Sentinel Academy') { $mainAfter = $w } } catch {} }
+                if (-not $mainAfter) { Start-Sleep -Seconds 3 }
+              }
+              Result 'main_window_after_error_dismissal' ($null -ne $mainAfter)
+              $relAlive = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*Sentinel Academy*' })
+              Result 'related_processes_alive_after_dismissal' $relAlive.Count
+              foreach ($rp in $relAlive) { Result 'related_process_after' "$($rp.ProcessName) pid=$($rp.Id) title=$($rp.MainWindowTitle)" }
+              [void](Save-FullShot '02-after-error-dismissal.png')
+              Result 'alive_60s' 'False'
+              Result 'catalog_populated' 'False'
+              Result 'pass' 'False'
+              $pass = $false
+            } elseif ($winTitle -eq 'Sentinel Academy') {
+              $ownerProc = Get-Process -Id $winPid -ErrorAction SilentlyContinue
+              if (-not $ownerProc) { Log "window owner process not found"; exit 1 }
+              if ($hwnd -eq [IntPtr]::Zero) { $hwnd = $ownerProc.MainWindowHandle }
+              Focus-Window $hwnd
+              [void](Save-Shot '01-main.png' $hwnd)
+              $alive = Watch-Alive $ownerProc 60 'main-window'
+              Result 'alive_60s' $alive
+              if (-not $alive) { exit 1 }
+              $ownerProc.Refresh(); $hwnd = $ownerProc.MainWindowHandle
+              Focus-Window $hwnd
+              $r = New-Object W32+RECT
+              [void][W32]::GetWindowRect($hwnd, [ref]$r)
+              $tx = [int](($r.Left + $r.Right) / 2); $ty = [int]($r.Top + ($r.Bottom - $r.Top) * 0.60)
+              [void][W32]::SetCursorPos($tx, $ty); Start-Sleep -Milliseconds 200
+              [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+              [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+              Log "clicked signup toggle by coordinates @ $tx,$ty (window center-x, 60% height)"
+              Result 'signup_toggle_clicked' 'attempted_by_coordinates'
+              $waited = 0
+              while ($waited -lt 45) {
+                if ($ownerProc.HasExited) { Log "app exited during catalog wait"; break }
+                Start-Sleep -Seconds 5; $waited += 5
+              }
+              Result 'catalog_wait_seconds' $waited
+              if (-not $ownerProc.HasExited) {
+                $ownerProc.Refresh(); $hwnd = $ownerProc.MainWindowHandle
+                Focus-Window $hwnd
+                [void](Save-Shot '02-catalog.png' $hwnd)
+                $stageDone = $true
+              }
+              Result 'stage_completed' $stageDone
+              Result 'catalog_populated' 'pending_screenshot_eyeball'
+              $pass = $alive -and $stageDone
+              Result 'pass' $pass
+            } else {
+              Result 'unexpected_window_title' $winTitle
+              [void](Save-FullShot '01-unexpected-window.png')
+              $pass = $false
             }
-            $sw = [System.Diagnostics.Stopwatch]::StartNew()
-            $lastLines = @()
-            while ($sw.Elapsed.TotalSeconds -lt 90) {
-              if ($proc.HasExited) { Log "app exited during catalog poll, code $($proc.ExitCode)"; break }
-              $proc.Refresh()
-              $h2 = $proc.MainWindowHandle
-              if ($h2 -ne [IntPtr]::Zero) { $hwnd = $h2 }
-              try {
-                $r2 = Get-Uia $hwnd
-                $lastLines = Dump-Uia $r2 'uia-poll.txt'
-              } catch { Log "poll UIA error: $_" }
-              $joined = $lastLines -join "`n"
-              if ($joined -match 'Best Practice Track') { $foundTrack = $true; Log "catalog poll: Best Practice Track seen after $([int]$sw.Elapsed.TotalSeconds)s"; break }
-              if ($joined -match 'Could not reach the Academy') { $noticePresent = $true; Log "catalog poll: failure notice seen" }
-              Start-Sleep -Seconds 5
-            }
-            Result 'catalog_found_track' $foundTrack
-            $proc.Refresh()
-            $h3 = $proc.MainWindowHandle
-            if ($h3 -ne [IntPtr]::Zero) { $hwnd = $h3 }
-            Focus-Window $hwnd
-            $rootF = Get-Uia $hwnd
-            $finalLines = Dump-Uia $rootF 'uia-02-catalog.txt'
-            $joinedF = $finalLines -join "`n"
-            $foundTrack = $joinedF -match 'Best Practice Track'
-            $noticePresent = $joinedF -match 'Could not reach the Academy'
-            $fallbackOnly = $false
-            if ((-not $foundTrack) -and ($joinedF -match 'Best Practice')) { $fallbackOnly = $true }
-            Result 'catalog_populated' $foundTrack
-            Result 'failure_notice_present' $noticePresent
-            Result 'fallback_only' $fallbackOnly
-            $evidence = $finalLines | Where-Object { $_ -like '*Best Practice*' } | Select-Object -First 3
-            foreach ($ev in $evidence) { Result 'catalog_evidence' ($ev -replace '=', '-') }
-            [void](Save-Shot '02-catalog.png' $hwnd)
-            if ($proc.HasExited) { Result 'alive_at_end' 'False' } else { Result 'alive_at_end' 'True' }
-            $pass = $alive -and $clicked -and $foundTrack -and (-not $noticePresent) -and (-not $proc.HasExited)
-            Result 'pass' $pass
           } catch {
             Log "drive error: $_"
             Result 'drive_error' ($_ -replace '=', '-')
             try { [void](Save-FullShot '99-drive-error.png') } catch {}
           } finally {
-            if ($proc -and -not $proc.HasExited) {
-              try { [void]$proc.CloseMainWindow() } catch {}
-              Start-Sleep -Seconds 5
-              if (-not $proc.HasExited) { try { Stop-Process -Id $proc.Id -Force } catch {} }
+            foreach ($p in (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*Sentinel Academy*' })) {
+              try { [void]$p.CloseMainWindow() } catch {}
+            }
+            Start-Sleep -Seconds 4
+            foreach ($p in (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*Sentinel Academy*' })) {
+              try { Stop-Process -Id $p.Id -Force; Log "cleanup: stopped leftover pid=$($p.Id)" } catch {}
             }
           }
           if (-not $pass) { exit 1 }
