@@ -7,7 +7,7 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Sentinel Academy Desktop 1.0.2 — Compose Multiplatform port of the
+// Sentinel Academy Desktop 1.0.3 — Compose Multiplatform port of the
 // Android app. This module compiles the SHARED sources directly from
 // ../app/src/main/java (the pure data layer + every UI screen) and
 // adds only the desktop platform seams (Platform.kt, DesktopStore.kt,
@@ -145,7 +145,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "sentinel-academy"
-            packageVersion = "1.0.2"
+            packageVersion = "1.0.3"
             description = "Sentinel Academy — courses, exams and certificates from Sentinel Safeguard"
             vendor = "Sentinel Safeguard LLC"
             linux {
