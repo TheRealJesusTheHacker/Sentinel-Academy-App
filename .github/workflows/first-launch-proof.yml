@@ -1,0 +1,411 @@
+name: First-launch proof (Windows)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  first-launch-proof:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Download shipped installer and verify digest
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outDir = Join-Path $env:RUNNER_TEMP 'proof-out'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          New-Item -ItemType Directory -Force -Path 'dl' | Out-Null
+          "PROOF_OUT=$outDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $expected = 'd95b821d2272482bf10fa8e7e59e0d75d585ad9a11f7bb43a21dc8433592068f'
+          gh release download desktop-v1.0.1 --repo ${{ github.repository }} --pattern 'Sentinel-Academy-Desktop-1.0.1.exe' --dir dl
+          if ($LASTEXITCODE -ne 0) { throw "gh release download failed: $LASTEXITCODE" }
+          $exePath = Join-Path $PWD 'dl\Sentinel-Academy-Desktop-1.0.1.exe'
+          if (-not (Test-Path $exePath)) { throw "downloaded installer not found at $exePath" }
+          $relJson = gh api "repos/${{ github.repository }}/releases/tags/desktop-v1.0.1"
+          if ($LASTEXITCODE -ne 0) { throw "gh api release lookup failed: $LASTEXITCODE" }
+          $rel = $relJson | ConvertFrom-Json
+          $asset = $rel.assets | Where-Object { $_.name -eq 'Sentinel-Academy-Desktop-1.0.1.exe' } | Select-Object -First 1
+          if (-not $asset) { throw "release asset not found in API response" }
+          $apiDigest = ([string]$asset.digest -replace '^sha256:', '').ToLower()
+          $fileHash = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
+          Add-Content (Join-Path $outDir 'result.txt') "expected_sha256=$expected"
+          Add-Content (Join-Path $outDir 'result.txt') "api_digest=$apiDigest"
+          Add-Content (Join-Path $outDir 'result.txt') "file_hash=$fileHash"
+          $digestOk = ($apiDigest -eq $expected) -and ($fileHash -eq $expected)
+          Add-Content (Join-Path $outDir 'result.txt') "digest_ok=$digestOk"
+          Write-Host "api_digest=$apiDigest"
+          Write-Host "file_hash=$fileHash"
+          Write-Host "digest_ok=$digestOk"
+          if (-not $digestOk) { throw "digest mismatch" }
+      - name: Silent install
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $outDir = $env:PROOF_OUT
+          if (-not $outDir) { $outDir = Join-Path $env:RUNNER_TEMP 'proof-out' }
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $installer = Join-Path $PWD 'dl\Sentinel-Academy-Desktop-1.0.1.exe'
+          $exeName = 'Sentinel Academy.exe'
+          $pkg = 'Sentinel Academy'
+          function Find-AppExe {
+            $roots = @(
+              (Join-Path $env:LOCALAPPDATA $pkg),
+              (Join-Path $env:ProgramFiles $pkg),
+              (Join-Path ${env:ProgramFiles(x86)} $pkg)
+            )
+            foreach ($root in $roots) {
+              if ($root -and (Test-Path $root)) {
+                $direct = Join-Path $root $exeName
+                if (Test-Path $direct) { return $direct }
+                $hit = Get-ChildItem -Path $root -Filter $exeName -Recurse -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($hit) { return $hit.FullName }
+              }
+            }
+            foreach ($base in @($env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+              if ($base -and (Test-Path $base)) {
+                $hit = Get-ChildItem -Path $base -Filter $exeName -Recurse -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($hit) { return $hit.FullName }
+              }
+            }
+            return $null
+          }
+          $found = Find-AppExe
+          $route = $null
+          if ($found) { $route = 'preexisting' }
+          if (-not $found) {
+            Write-Host "Attempt A: /quiet"
+            $p = Start-Process -FilePath $installer -ArgumentList '/quiet','/norestart','/log','install.log' -Wait -PassThru -ErrorAction SilentlyContinue
+            if ($p) { Write-Host "attempt A exit=$($p.ExitCode)" }
+            Start-Sleep -Seconds 3
+            $found = Find-AppExe
+            if ($found) { $route = 'silent-quiet' }
+          }
+          if (-not $found) {
+            Write-Host "Attempt B: /passive"
+            $p = Start-Process -FilePath $installer -ArgumentList '/passive','/norestart','/log','install2.log' -Wait -PassThru -ErrorAction SilentlyContinue
+            if ($p) { Write-Host "attempt B exit=$($p.ExitCode)" }
+            Start-Sleep -Seconds 3
+            $found = Find-AppExe
+            if ($found) { $route = 'silent-passive' }
+          }
+          if (-not $found) {
+            Write-Host "Attempt C: /layout + msiexec /a"
+            $layoutDir = Join-Path $PWD 'layout'
+            $p = Start-Process -FilePath $installer -ArgumentList '/layout',$layoutDir -Wait -PassThru -ErrorAction SilentlyContinue
+            if ($p) { Write-Host "layout exit=$($p.ExitCode)" }
+            Start-Sleep -Seconds 2
+            $msi = $null
+            if (Test-Path $layoutDir) { $msi = Get-ChildItem -Path $layoutDir -Filter '*.msi' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            if ($msi) {
+              $portable = Join-Path $PWD 'portable'
+              $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList '/a', $msi.FullName, '/qn', "TARGETDIR=$portable" -Wait -PassThru -ErrorAction SilentlyContinue
+              if ($mp) { Write-Host "msiexec /a exit=$($mp.ExitCode)" }
+              Start-Sleep -Seconds 2
+              if (Test-Path $portable) {
+                $hit = Get-ChildItem -Path $portable -Filter $exeName -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($hit) { $found = $hit.FullName; $route = 'portable-layout' }
+              }
+            }
+          }
+          foreach ($logName in @('install.log','install2.log')) {
+            $lp = Join-Path $PWD $logName
+            if (Test-Path $lp) { Copy-Item $lp (Join-Path $outDir $logName) -Force -ErrorAction SilentlyContinue }
+          }
+          if (-not $found) {
+            Add-Content (Join-Path $outDir 'result.txt') "install_route=none"
+            Add-Content (Join-Path $outDir 'result.txt') "install_ok=False"
+            throw "installer did not produce $exeName via any route"
+          }
+          Add-Content (Join-Path $outDir 'result.txt') "install_route=$route"
+          Add-Content (Join-Path $outDir 'result.txt') "install_ok=True"
+          Add-Content (Join-Path $outDir 'result.txt') "app_exe=$found"
+          Set-Content -Path (Join-Path $env:RUNNER_TEMP 'app-exe.txt') -Value $found -Encoding UTF8
+          Write-Host "install_route=$route app_exe=$found"
+      - name: Write common driver
+        shell: powershell
+        run: |
+          $driver = @'
+          # Common first-launch proof driver helpers (Windows, PowerShell 5.1).
+          # Dot-source this file, then call the app-specific flow.
+          $ErrorActionPreference = 'Continue'
+          $script:OutDir = $env:PROOF_OUT
+          if (-not $script:OutDir) { $script:OutDir = Join-Path $env:RUNNER_TEMP 'proof-out' }
+          New-Item -ItemType Directory -Force -Path $script:OutDir | Out-Null
+          $script:Log = Join-Path $script:OutDir 'driver.log'
+          function Log($msg) {
+            $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg
+            Write-Host $line
+            Add-Content -Path $script:Log -Value $line
+          }
+          function Result($key, $value) {
+            Add-Content -Path (Join-Path $script:OutDir 'result.txt') -Value "$key=$value"
+            Log "RESULT $key=$value"
+          }
+
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class W32 {
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+            public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+          }
+          "@
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+
+          function Save-Shot([string]$name, [IntPtr]$hwnd) {
+            Start-Sleep -Milliseconds 400
+            $r = New-Object W32+RECT
+            [void][W32]::GetWindowRect($hwnd, [ref]$r)
+            $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+            if ($w -le 0 -or $h -le 0) { Log "screenshot $name skipped (bad rect)"; return $null }
+            $bmp = New-Object System.Drawing.Bitmap($w, $h)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size($w, $h)))
+            $path = Join-Path $script:OutDir $name
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Log "screenshot saved $name ($w x $h)"
+            return $path
+          }
+
+          function Save-FullShot([string]$name) {
+            Start-Sleep -Milliseconds 400
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, (New-Object System.Drawing.Size($b.Width, $b.Height)))
+            $path = Join-Path $script:OutDir $name
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Log "full screenshot saved $name"
+            return $path
+          }
+
+          function Get-Window([System.Diagnostics.Process]$proc, [int]$timeoutSec = 60) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($sw.Elapsed.TotalSeconds -lt $timeoutSec) {
+              $proc.Refresh()
+              if ($proc.HasExited) { Log "process exited while waiting for window (code $($proc.ExitCode))"; return [IntPtr]::Zero }
+              if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { return $proc.MainWindowHandle }
+              Start-Sleep -Milliseconds 700
+            }
+            return [IntPtr]::Zero
+          }
+
+          function Focus-Window([IntPtr]$hwnd) {
+            [void][W32]::ShowWindow($hwnd, 3)  # SW_MAXIMIZE
+            [void][W32]::SetForegroundWindow($hwnd)
+            Start-Sleep -Milliseconds 600
+          }
+
+          function Get-Uia([IntPtr]$hwnd) {
+            return [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+          }
+
+          function Dump-Uia([System.Windows.Automation.AutomationElement]$root, [string]$file) {
+            $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+              [System.Windows.Automation.Condition]::TrueCondition)
+            $lines = @()
+            foreach ($el in $all) {
+              try {
+                $n = $el.Current.Name; $t = $el.Current.ControlType.ProgrammaticName
+                $r = $el.Current.BoundingRectangle
+                if ($n) { $lines += ("{0} | {1} | [{2},{3} {4}x{5}]" -f $t, $n, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height) }
+              } catch {}
+            }
+            $lines | Set-Content -Path (Join-Path $script:OutDir $file) -Encoding UTF8
+            Log "UIA dump: $($lines.Count) named elements -> $file"
+            return $lines
+          }
+
+          function Find-Uia([System.Windows.Automation.AutomationElement]$root, [string]$name) {
+            $cond = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::NameProperty, $name)
+            return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+          }
+
+          function Find-UiaLike([System.Windows.Automation.AutomationElement]$root, [string]$substr) {
+            $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+              [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($el in $all) {
+              try { if ($el.Current.Name -and $el.Current.Name.Contains($substr)) { return $el } } catch {}
+            }
+            return $null
+          }
+
+          function Click-El([System.Windows.Automation.AutomationElement]$el, [string]$what) {
+            if (-not $el) { Log "click skipped: $what not found"; return $false }
+            try {
+              $pat = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+              $pat.Invoke(); Log "invoked (UIA Invoke): $what"; return $true
+            } catch {}
+            try {
+              $r = $el.Current.BoundingRectangle
+              if ($r.Width -gt 0) {
+                $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+                [void][W32]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 150
+                [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                Log "clicked (mouse @ $x,$y): $what"; return $true
+              }
+            } catch { Log "click failed for $what : $_" }
+            return $false
+          }
+
+          function Type-Into([System.Windows.Automation.AutomationElement]$el, [string]$text, [string]$what) {
+            if (-not (Click-El $el $what)) { return $false }
+            Start-Sleep -Milliseconds 250
+            # Escape SendKeys metacharacters by brace-quoting them.
+            $safe = $text -replace '([+^%~(){}[\]])', '{$1}'
+            [System.Windows.Forms.SendKeys]::SendWait($safe)
+            Log "typed into $what"
+            return $true
+          }
+
+          function Watch-Alive([System.Diagnostics.Process]$proc, [int]$seconds, [string]$label) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $ok = $true
+            while ($sw.Elapsed.TotalSeconds -lt $seconds) {
+              if ($proc.HasExited) { Log "ALIVE-WATCH FAIL ($label): exited after $([int]$sw.Elapsed.TotalSeconds)s code $($proc.ExitCode)"; $ok = $false; break }
+              Start-Sleep -Seconds 3
+            }
+            if ($ok) { Log "ALIVE-WATCH PASS ($label): alive for ${seconds}s" }
+            return $ok
+          }
+
+          function Get-ProcessWindows([int]$pid_) {
+            $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+            $cond = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid_)
+            $wins = $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+            $titles = @()
+            foreach ($w in $wins) { try { $titles += $w.Current.Name } catch {} }
+            return $titles
+          }
+          '@
+          Set-Content -Path (Join-Path $env:RUNNER_TEMP 'common-driver.ps1') -Value $driver -Encoding UTF8
+          Write-Host "common driver written: $((Get-Item (Join-Path $env:RUNNER_TEMP 'common-driver.ps1')).Length) bytes"
+      - name: Drive first launch - catalog in sign-up mode
+        shell: powershell
+        run: |
+          . (Join-Path $env:RUNNER_TEMP 'common-driver.ps1')
+          $pass = $false
+          $alive = $false
+          $clicked = $false
+          $foundTrack = $false
+          $noticePresent = $false
+          $proc = $null
+          try {
+            try {
+              $curlCode = (& curl.exe -s -o NUL -w "%{http_code}" --max-time 30 'https://academy.sentinelsafeguard.net/api/app/catalog')
+              Result 'runner_catalog_http_status' ([string]$curlCode).Trim()
+            } catch { Result 'runner_catalog_http_status' "curl_error: $_" }
+            $exeFile = Join-Path $env:RUNNER_TEMP 'app-exe.txt'
+            if (-not (Test-Path $exeFile)) { Log "app-exe.txt missing"; Result 'window_found' 'False'; exit 1 }
+            $appExe = (Get-Content $exeFile -Raw).Trim()
+            Log "launching $appExe"
+            $proc = Start-Process -FilePath $appExe -PassThru
+            Result 'launched_pid' $proc.Id
+            $hwnd = Get-Window $proc 90
+            if ($hwnd -eq [IntPtr]::Zero) {
+              Log "no main window within 90s"
+              Result 'window_found' 'False'
+              [void](Save-FullShot '00-no-window.png')
+              $titles = Get-ProcessWindows $proc.Id
+              Result 'process_windows' ($titles -join '; ')
+              exit 1
+            }
+            Result 'window_found' 'True'
+            Focus-Window $hwnd
+            [void](Save-Shot '01-main.png' $hwnd)
+            $root0 = Get-Uia $hwnd
+            $lines0 = Dump-Uia $root0 'uia-01-main.txt'
+            $titles = Get-ProcessWindows $proc.Id
+            Result 'process_windows' ($titles -join '; ')
+            $crash = $false
+            foreach ($t in $titles) { if ($t -match '(?i)crash|fatal|error') { $crash = $true } }
+            Result 'crash_dialog_seen' $crash
+            $alive = Watch-Alive $proc 60 'initial'
+            Result 'alive_60s' $alive
+            if (-not $alive) { exit 1 }
+            $proc.Refresh()
+            $hwnd = $proc.MainWindowHandle
+            if ($hwnd -eq [IntPtr]::Zero) { Log "window handle lost after alive watch"; exit 1 }
+            Focus-Window $hwnd
+            $root = Get-Uia $hwnd
+            $toggle = Find-Uia $root 'New to the Academy? Create an account'
+            if (-not $toggle) { $toggle = Find-UiaLike $root 'Create an account' }
+            if (-not $toggle) { $toggle = Find-UiaLike $root 'Create account' }
+            if ($toggle) {
+              try { Log ("toggle element: name=" + $toggle.Current.Name + " rect=" + $toggle.Current.BoundingRectangle) } catch {}
+            } else { Log "toggle element not found in UIA" }
+            $clicked = Click-El $toggle 'signup toggle (Create account)'
+            Result 'signup_toggle_clicked' $clicked
+            if (-not $clicked) {
+              $linesX = Dump-Uia $root 'uia-toggle-missing.txt'
+            }
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $lastLines = @()
+            while ($sw.Elapsed.TotalSeconds -lt 90) {
+              if ($proc.HasExited) { Log "app exited during catalog poll, code $($proc.ExitCode)"; break }
+              $proc.Refresh()
+              $h2 = $proc.MainWindowHandle
+              if ($h2 -ne [IntPtr]::Zero) { $hwnd = $h2 }
+              try {
+                $r2 = Get-Uia $hwnd
+                $lastLines = Dump-Uia $r2 'uia-poll.txt'
+              } catch { Log "poll UIA error: $_" }
+              $joined = $lastLines -join "`n"
+              if ($joined -match 'Best Practice Track') { $foundTrack = $true; Log "catalog poll: Best Practice Track seen after $([int]$sw.Elapsed.TotalSeconds)s"; break }
+              if ($joined -match 'Could not reach the Academy') { $noticePresent = $true; Log "catalog poll: failure notice seen" }
+              Start-Sleep -Seconds 5
+            }
+            Result 'catalog_found_track' $foundTrack
+            $proc.Refresh()
+            $h3 = $proc.MainWindowHandle
+            if ($h3 -ne [IntPtr]::Zero) { $hwnd = $h3 }
+            Focus-Window $hwnd
+            $rootF = Get-Uia $hwnd
+            $finalLines = Dump-Uia $rootF 'uia-02-catalog.txt'
+            $joinedF = $finalLines -join "`n"
+            $foundTrack = $joinedF -match 'Best Practice Track'
+            $noticePresent = $joinedF -match 'Could not reach the Academy'
+            $fallbackOnly = $false
+            if ((-not $foundTrack) -and ($joinedF -match 'Best Practice')) { $fallbackOnly = $true }
+            Result 'catalog_populated' $foundTrack
+            Result 'failure_notice_present' $noticePresent
+            Result 'fallback_only' $fallbackOnly
+            $evidence = $finalLines | Where-Object { $_ -like '*Best Practice*' } | Select-Object -First 3
+            foreach ($ev in $evidence) { Result 'catalog_evidence' ($ev -replace '=', '-') }
+            [void](Save-Shot '02-catalog.png' $hwnd)
+            if ($proc.HasExited) { Result 'alive_at_end' 'False' } else { Result 'alive_at_end' 'True' }
+            $pass = $alive -and $clicked -and $foundTrack -and (-not $noticePresent) -and (-not $proc.HasExited)
+            Result 'pass' $pass
+          } catch {
+            Log "drive error: $_"
+            Result 'drive_error' ($_ -replace '=', '-')
+            try { [void](Save-FullShot '99-drive-error.png') } catch {}
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              try { [void]$proc.CloseMainWindow() } catch {}
+              Start-Sleep -Seconds 5
+              if (-not $proc.HasExited) { try { Stop-Process -Id $proc.Id -Force } catch {} }
+            }
+          }
+          if (-not $pass) { exit 1 }
+      - name: Upload proof artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: first-launch-proof-academy
+          path: ${{ runner.temp }}/proof-out
+          if-no-files-found: warn
