@@ -402,24 +402,119 @@ jobs:
               if (-not $alive) { exit 1 }
               $ownerProc.Refresh(); $hwnd = $ownerProc.MainWindowHandle
               Focus-Window $hwnd
-              $r = New-Object W32+RECT
-              [void][W32]::GetWindowRect($hwnd, [ref]$r)
-              $tx = [int](($r.Left + $r.Right) / 2); $ty = [int]($r.Top + ($r.Bottom - $r.Top) * 0.60)
-              [void][W32]::SetCursorPos($tx, $ty); Start-Sleep -Milliseconds 200
-              [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-              [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-              Log "clicked signup toggle by coordinates @ $tx,$ty (window center-x, 60% height)"
-              Result 'signup_toggle_clicked' 'attempted_by_coordinates'
+              # --- Catalog-assert closure (2026-11-15 follow-up) ---
+              # Mode-switch heuristic, calibrated on run 43699699917's
+              # screenshots (1040x736 window): scan ONLY the band
+              # fy 0.55-0.70. In sign-in mode the filled SentinelGreen
+              # (0,230,118) Sign in button sits inside that band in
+              # both observed states (y 413-459 pristine; y ~446-492
+              # with the error line shown) and gives ~4800 bright-green
+              # samples (step-3 scan). In sign-up mode the band holds
+              # only the password field's dim border, the track label
+              # and the top of the first track row (a 26dp chip) --
+              # the green Create-account button lands at fy ~0.93 --
+              # so the band count drops far below the 1500 threshold.
+              # This only DECIDES whether the Tab fallback runs; the
+              # verdict still rests on the screenshots
+              # (catalog_populated=pending_screenshot_eyeball).
+              function Get-BrightGreenSamples([string]$path) {
+                try {
+                  $bmp = New-Object System.Drawing.Bitmap($path)
+                  $count = 0
+                  $y0 = [int]($bmp.Height * 0.55); $y1 = [int]($bmp.Height * 0.70)
+                  for ($yy = $y0; $yy -lt $y1; $yy += 3) {
+                    for ($xx = 0; $xx -lt $bmp.Width; $xx += 3) {
+                      $px = $bmp.GetPixel($xx, $yy)
+                      if ($px.G -gt 200 -and $px.R -lt 100 -and $px.B -lt 180 -and $px.G -gt ($px.R + 80)) { $count++ }
+                    }
+                  }
+                  $bmp.Dispose()
+                  return $count
+                } catch { Log "bright-green scan failed: $_"; return -1 }
+              }
+              function Click-WindowFraction([double]$fx, [double]$fy, [string]$what) {
+                $ownerProc.Refresh(); $hwnd = $ownerProc.MainWindowHandle
+                Focus-Window $hwnd
+                $rr = New-Object W32+RECT
+                [void][W32]::GetWindowRect($hwnd, [ref]$rr)
+                $cx = [int]($rr.Left + ($rr.Right - $rr.Left) * $fx); $cy = [int]($rr.Top + ($rr.Bottom - $rr.Top) * $fy)
+                [void][W32]::SetCursorPos($cx, $cy); Start-Sleep -Milliseconds 200
+                [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                Log "clicked $what by coordinates @ $cx,$cy (window fraction $fx,$fy)"
+              }
+              # The toggle ("New to the Academy? Create an account") is
+              # the full-width button directly BELOW the green Sign in
+              # button: center-x, fy 0.665 of the window rect. (The
+              # previous driver used fy 0.60 and hit Sign in itself.)
+              Click-WindowFraction 0.50 0.665 'signup toggle'
+              Result 'signup_toggle_clicked' 'attempted_by_coordinates_fy0665'
+              Start-Sleep -Seconds 2
+              $ownerProc.Refresh(); $hwnd = $ownerProc.MainWindowHandle
+              Focus-Window $hwnd
+              $shotB = Save-Shot '01b-after-toggle.png' $hwnd
+              $greenB = Get-BrightGreenSamples $shotB
+              Log "bright-green samples after coordinate toggle click: $greenB"
+              Result 'signup_green_samples_after_click' $greenB
+              $inSignup = ($greenB -ge 0 -and $greenB -lt 1500)
+              Result 'signup_mode_after_click' $inSignup
+              if (-not $inSignup -and -not $ownerProc.HasExited) {
+                # Fallback: Tab-navigation from the password field.
+                # Tab order is Email -> Password -> Sign in -> toggle,
+                # so from Password two Tabs land on the toggle; Enter
+                # activates it. Password field center is at fy ~0.49
+                # and does not move when the sign-in error line appears
+                # (only the buttons below it shift, per run
+                # 43699699917's 02-catalog.png).
+                Log "coordinate click did not switch modes; trying Tab fallback from password field"
+                Click-WindowFraction 0.50 0.49 'password field (fallback focus)'
+                Start-Sleep -Milliseconds 400
+                [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+                Start-Sleep -Milliseconds 300
+                [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+                Start-Sleep -Milliseconds 300
+                [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+                Log "sent TAB TAB ENTER (password -> Sign in -> toggle -> activate)"
+                Result 'signup_toggle_fallback' 'tab_from_password_enter'
+                Start-Sleep -Seconds 2
+                $ownerProc.Refresh(); $hwnd = $ownerProc.MainWindowHandle
+                Focus-Window $hwnd
+                $shotC = Save-Shot '01c-after-tab-toggle.png' $hwnd
+                $greenC = Get-BrightGreenSamples $shotC
+                Log "bright-green samples after Tab fallback: $greenC"
+                Result 'signup_green_samples_after_fallback' $greenC
+                $inSignup = ($greenC -ge 0 -and $greenC -lt 1500)
+                Result 'signup_mode_after_fallback' $inSignup
+              }
+              # Bounded catalog wait (~20s), polling with screenshots;
+              # the final poll frame is kept as 02-poll.png and the
+              # settled frame as 02-catalog.png.
               $waited = 0
-              while ($waited -lt 45) {
+              while ($waited -lt 20) {
                 if ($ownerProc.HasExited) { Log "app exited during catalog wait"; break }
                 Start-Sleep -Seconds 5; $waited += 5
+                if (-not $ownerProc.HasExited) {
+                  $ownerProc.Refresh(); $hwnd = $ownerProc.MainWindowHandle
+                  Focus-Window $hwnd
+                  [void](Save-Shot '02-poll.png' $hwnd)
+                  Log "catalog poll at ${waited}s"
+                }
               }
               Result 'catalog_wait_seconds' $waited
               if (-not $ownerProc.HasExited) {
                 $ownerProc.Refresh(); $hwnd = $ownerProc.MainWindowHandle
                 Focus-Window $hwnd
                 [void](Save-Shot '02-catalog.png' $hwnd)
+                # Scroll within the window so any track content below
+                # the fold is captured too, then shoot again.
+                $r2 = New-Object W32+RECT
+                [void][W32]::GetWindowRect($hwnd, [ref]$r2)
+                $sx = [int](($r2.Left + $r2.Right) / 2); $sy = [int](($r2.Top + $r2.Bottom) / 2)
+                [void][W32]::SetCursorPos($sx, $sy); Start-Sleep -Milliseconds 200
+                $wheelUp = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]-600), 0)
+                [W32]::mouse_event(0x0800, 0, 0, $wheelUp, [UIntPtr]::Zero)
+                Start-Sleep -Seconds 2
+                [void](Save-Shot '03-catalog-scrolled.png' $hwnd)
                 $stageDone = $true
               }
               Result 'stage_completed' $stageDone
