@@ -315,7 +315,41 @@ jobs:
             Log "launching $appExe"
             $proc = Start-Process -FilePath $appExe -PassThru
             Result 'launched_pid' $proc.Id
-            $hwnd = Get-Window $proc 90
+            Start-Sleep -Seconds 8
+            try {
+              $rel = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*Sentinel*' -or $_.ProcessName -like '*java*' }
+              foreach ($rp in $rel) { Result 'related_process' "$($rp.ProcessName) pid=$($rp.Id) exited=$($rp.HasExited) title=$($rp.MainWindowTitle)" }
+              $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+              $wins = $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+              foreach ($w in $wins) { try { if ($w.Current.Name) { Result 'top_window' "pid=$($w.Current.ProcessId) name=$($w.Current.Name)" } } catch {} }
+              $errCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Error')
+              $errWin = $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Children, $errCond)
+              if ($errWin) {
+                Log "error dialog window found"
+                [void](Save-FullShot '01-error-dialog.png')
+                $errLines = Dump-Uia $errWin 'uia-error-dialog.txt'
+                foreach ($el in $errLines) { Result 'error_dialog_line' ($el -replace '=', '-') }
+                $okEl = Find-Uia $errWin 'OK'
+                $okClicked = Click-El $okEl 'error dialog OK'
+                Result 'error_dialog_ok_clicked' $okClicked
+                Start-Sleep -Seconds 5
+                $proc.Refresh()
+                Result 'proc_exited_after_ok' $proc.HasExited
+                $wins2 = $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+                foreach ($w in $wins2) { try { if ($w.Current.Name) { Result 'top_window_after_ok' "pid=$($w.Current.ProcessId) name=$($w.Current.Name)" } } catch {} }
+              } else { Log "no error dialog window at first check" }
+            } catch { Log "window diagnostic error: $_" }
+            $hwnd = [IntPtr]::Zero
+            try {
+              $candidates = @($proc) + @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*Sentinel*' })
+              foreach ($cand in $candidates) {
+                if ($cand -and -not $cand.HasExited) {
+                  $h = Get-Window $cand 20
+                  if ($h -ne [IntPtr]::Zero) { $hwnd = $h; if ($cand.Id -ne $proc.Id) { Log "main window found on related process pid=$($cand.Id)"; $proc = $cand; Result 'window_process_pid' $cand.Id }; break }
+                }
+              }
+            } catch { Log "candidate window search error: $_" }
+            if ($hwnd -eq [IntPtr]::Zero) { $hwnd = Get-Window $proc 30 }
             if ($hwnd -eq [IntPtr]::Zero) {
               Log "no main window within 90s"
               Result 'window_found' 'False'
