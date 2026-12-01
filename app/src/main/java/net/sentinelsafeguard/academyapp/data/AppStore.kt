@@ -12,8 +12,8 @@ package net.sentinelsafeguard.academyapp.data
 // - the session token + its server-issued expiry;
 // - the stable per-install device id (sa-bid, 128-bit, generated
 //   once, sent only to the Academy);
-// - the app-lock PIN verifier (salted SHA-256; the PIN itself is
-//   never stored on any platform).
+// - the app-lock PIN verifier (Argon2id since 1.2.1, throttled;
+//   the PIN itself is never stored on any platform).
 // ---------------------------------------------------------------------------
 interface AppStore {
     fun saveSession(token: String, expiresAtEpochSec: Long)
@@ -24,6 +24,11 @@ interface AppStore {
     fun hasPin(): Boolean
     fun setPin(pin: String)
     fun checkPin(pin: String): Boolean
+
+    /** Milliseconds until the PIN can be tried again (0 = now).
+     *  PIN attempts are throttled (1.2.1): repeated failures
+     *  impose escalating lockouts, persisted in the store. */
+    fun pinRetryAfterMs(): Long
     fun clearPin()
     fun clearAll()
 }

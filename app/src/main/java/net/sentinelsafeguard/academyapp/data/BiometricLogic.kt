@@ -43,11 +43,16 @@ enum class BiometricReadiness {
 /** The one decision the lock lifecycle asks: should the
  *  fingerprint prompt fire right now?
  *
- *  All five conditions are required:
+ *  All six conditions are required:
  *  - the app is on its lock screen ([locked]);
  *  - a PIN is set (the lock the fingerprint unlocks, and the
  *    fallback a dismissal lands on);
  *  - the user turned fingerprint unlock on ([enabled]);
+ *  - a biometric wrap actually exists to unwrap ([wrapReady],
+ *    1.2.1 — since the prompt became cryptographic, a bare
+ *    enabled flag must never fire a prompt that could only
+ *    flip UI state; enrolment happens in Settings, where the
+ *    switch's confirmation prompt seals the wrap);
  *  - the device reports a strong fingerprint ready ([readiness]);
  *  - this lock cycle has not already been prompted
  *    ([alreadyPrompted]) — a dismissed prompt must NOT loop;
@@ -56,10 +61,11 @@ fun shouldAutoPromptBiometric(
     locked: Boolean,
     hasPin: Boolean,
     enabled: Boolean,
+    wrapReady: Boolean,
     readiness: BiometricReadiness,
     alreadyPrompted: Boolean,
 ): Boolean =
-    locked && hasPin && enabled &&
+    locked && hasPin && enabled && wrapReady &&
         readiness == BiometricReadiness.READY && !alreadyPrompted
 
 /** Whether Settings may offer the fingerprint switch as

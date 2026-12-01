@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -27,14 +28,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.sentinelsafeguard.academyapp.R
+import net.sentinelsafeguard.academyapp.data.UpdateCheck
 import net.sentinelsafeguard.academyapp.data.certCodeWellFormed
 import net.sentinelsafeguard.academyapp.data.capSettingsName
 import net.sentinelsafeguard.academyapp.data.profileInputProblem
@@ -459,7 +465,7 @@ fun SettingsScreen(vm: AcademyViewModel, reduced: Boolean) {
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = pin1,
-            onValueChange = { pin1 = it.filter { c -> c.isDigit() }.take(6) },
+            onValueChange = { pin1 = it.filter { c -> c.isDigit() }.take(12) },
             label = { Text(stringResource(R.string.settings_pin_new)) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
@@ -472,7 +478,7 @@ fun SettingsScreen(vm: AcademyViewModel, reduced: Boolean) {
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = pin2,
-            onValueChange = { pin2 = it.filter { c -> c.isDigit() }.take(6) },
+            onValueChange = { pin2 = it.filter { c -> c.isDigit() }.take(12) },
             label = { Text(stringResource(R.string.settings_pin_confirm)) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
@@ -496,7 +502,7 @@ fun SettingsScreen(vm: AcademyViewModel, reduced: Boolean) {
                 modifier = Modifier.weight(1f),
                 onClick = {
                     pinNote = when {
-                        pin1.length !in 4..6 -> pinShort
+                        pin1.length !in 6..12 -> pinShort
                         pin1 != pin2 -> pinMismatch
                         else -> {
                             vm.store.setPin(pin1)
@@ -608,10 +614,13 @@ fun SettingsScreen(vm: AcademyViewModel, reduced: Boolean) {
                 Image(
                     painter = painterResource(R.drawable.sentinel_logo),
                     contentDescription = stringResource(R.string.logo_description),
-                    modifier = Modifier.width(110.dp),
+                    // Capped, not fixed (layout fit, 1.2.1):
+                    // the logo may shrink on a narrow card so
+                    // the name/version column always keeps room.
+                    modifier = Modifier.widthIn(max = 110.dp),
                 )
                 Spacer(Modifier.width(14.dp))
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                     Text(stringResource(R.string.start_version, versionName), style = MaterialTheme.typography.labelMedium, color = SentinelMuted)
                 }
@@ -620,6 +629,73 @@ fun SettingsScreen(vm: AcademyViewModel, reduced: Boolean) {
             Text(stringResource(R.string.settings_server), style = MaterialTheme.typography.bodySmall, color = SentinelMuted)
             Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.settings_language_note), style = MaterialTheme.typography.bodySmall, color = SentinelMuted)
+            Spacer(Modifier.height(14.dp))
+            // App updates (1.2.1, the owner's estate update
+            // standard): check the site's versions feed, say
+            // plainly whether a newer build exists, and hand
+            // off to the products page for the download — the
+            // app never installs anything itself. The desktop
+            // edition is not in the feed, so its check reports
+            // no signal and offers the same hand-off.
+            val openUrl = rememberUrlOpener()
+            val myVersionCode = appVersionCode()
+            var updateState by remember { mutableStateOf<UpdateCheck.Result?>(null) }
+            val updateScope = rememberCoroutineScope()
+            when (val s = updateState) {
+                is UpdateCheck.Result.Available -> Text(
+                    if (s.versionName.isNullOrBlank()) {
+                        stringResource(R.string.settings_update_available_noname)
+                    } else {
+                        stringResource(R.string.settings_update_available, s.versionName)
+                    },
+                    style = MaterialTheme.typography.bodyMedium, color = SentinelGreen,
+                )
+                UpdateCheck.Result.Current -> Text(
+                    stringResource(R.string.settings_update_current),
+                    style = MaterialTheme.typography.bodyMedium, color = SentinelMuted,
+                )
+                UpdateCheck.Result.NoSignal -> Text(
+                    stringResource(R.string.settings_update_nosignal),
+                    style = MaterialTheme.typography.bodyMedium, color = SentinelMuted,
+                )
+                is UpdateCheck.Result.Failed -> Text(
+                    stringResource(R.string.settings_update_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                null -> Unit
+            }
+            if (updateState != null) Spacer(Modifier.height(8.dp))
+            Row {
+                GhostButton(
+                    text = stringResource(R.string.settings_update_check),
+                    reduced = reduced,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        updateScope.launch {
+                            updateState = withContext(Dispatchers.IO) {
+                                UpdateCheck.fetch(myVersionCode)
+                            }
+                        }
+                    },
+                )
+                if (updateState is UpdateCheck.Result.Available ||
+                    updateState is UpdateCheck.Result.NoSignal
+                ) {
+                    Spacer(Modifier.width(10.dp))
+                    PrimaryButton(
+                        text = stringResource(R.string.settings_update_get),
+                        reduced = reduced,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val page =
+                                (updateState as? UpdateCheck.Result.Available)?.productsPage
+                                    ?: UpdateCheck.PRODUCTS_PAGE_URL
+                            openUrl(page)
+                        },
+                    )
+                }
+            }
         }
         PlatformExtraSettings()
         Spacer(Modifier.height(24.dp))
@@ -667,6 +743,15 @@ private fun SettingsSwitchRow(
 private fun SettingsRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = SentinelMuted, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+        // Weighted + end-aligned (layout fit, 1.2.1): a long
+        // value (the account email) wraps within its share
+        // instead of measuring unbounded against the label.
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

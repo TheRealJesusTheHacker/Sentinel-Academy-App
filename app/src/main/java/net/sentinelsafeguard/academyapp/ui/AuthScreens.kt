@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -250,6 +251,10 @@ fun PendingConfirmScreen(vm: AcademyViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            // Scrollable (layout fit, 1.2.1): at 1.3x font
+            // scale or a short viewport the back button must
+            // stay reachable, not clipped below the fold.
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -286,11 +291,26 @@ fun LockScreen(vm: AcademyViewModel, reduced: Boolean) {
     var wrong by remember { mutableStateOf(false) }
     var shakeTrigger by remember { mutableStateOf(0) }
     val shake = rememberShakeOffset(shakeTrigger, reduced)
+    // PIN throttling (1.2.1): after repeated failures the store
+    // imposes an escalating lockout; the countdown shows here
+    // and Unlock stays disabled until it runs out.
+    var retryAfterMs by remember { mutableStateOf(vm.store.pinRetryAfterMs()) }
+    LaunchedEffect(retryAfterMs) {
+        while (retryAfterMs > 0L) {
+            kotlinx.coroutines.delay(500L)
+            retryAfterMs = vm.store.pinRetryAfterMs()
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            // Scrollable (layout fit, 1.2.1): with the keyboard
+            // up or at 1.3x font scale, Unlock / Sign out must
+            // stay reachable — a lock screen the learner cannot
+            // scroll is a lock-out.
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -318,12 +338,20 @@ fun LockScreen(vm: AcademyViewModel, reduced: Boolean) {
             if (reduced) alpha = shake.x else translationX = shake.x
         }) {
             AcademyTextField(
-                pin, { pin = it.filter { c -> c.isDigit() }.take(6) },
+                pin, { pin = it.filter { c -> c.isDigit() }.take(12) },
                 stringResource(R.string.lock_pin_hint),
                 keyboardType = KeyboardType.NumberPassword, isPassword = true,
             )
         }
-        if (wrong) {
+        if (retryAfterMs > 0L) {
+            Spacer(Modifier.height(10.dp))
+            ErrorLine(
+                stringResource(
+                    R.string.lock_locked_out,
+                    ((retryAfterMs + 999L) / 1000L).toInt(),
+                ),
+            )
+        } else if (wrong) {
             Spacer(Modifier.height(10.dp))
             ErrorLine(stringResource(R.string.lock_wrong))
         }
@@ -331,12 +359,14 @@ fun LockScreen(vm: AcademyViewModel, reduced: Boolean) {
         PrimaryButton(
             text = stringResource(R.string.lock_unlock),
             reduced = reduced,
+            enabled = retryAfterMs <= 0L,
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 if (vm.store.checkPin(pin)) {
                     vm.unlock()
                 } else {
-                    wrong = true
+                    retryAfterMs = vm.store.pinRetryAfterMs()
+                    wrong = retryAfterMs <= 0L
                     shakeTrigger++
                     pin = ""
                 }

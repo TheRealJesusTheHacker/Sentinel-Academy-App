@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -127,7 +128,13 @@ fun AppRoot() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            // Edge-to-edge (layout fit, 1.2.1): the background
+            // paints full-bleed, but every screen's content —
+            // including the bottom bar — is padded clear of the
+            // status and navigation bars by the platform seam
+            // (Android: system-bar insets; desktop: identity).
+            .platformSafeAreaPadding(),
     ) {
         when (vm.phase) {
             AppPhase.BOOT -> LoadingBlock()
@@ -314,6 +321,10 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (selected) SentinelContainer else SentinelSurfaceVariant)
                     .clickable { onSelect(t) }
+                    // Touch floor (layout fit, 1.2.1): icon +
+                    // label + padding measured ~47dp — pin the
+                    // tab target to at least 48dp tall.
+                    .heightIn(min = 48.dp)
                     .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

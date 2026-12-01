@@ -7,7 +7,7 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Sentinel Academy Desktop 1.0.3 — Compose Multiplatform port of the
+// Sentinel Academy Desktop 1.0.4 — Compose Multiplatform port of the
 // Android app. This module compiles the SHARED sources directly from
 // ../app/src/main/java (the pure data layer + every UI screen) and
 // adds only the desktop platform seams (Platform.kt, DesktopStore.kt,
@@ -20,6 +20,9 @@ val sharedUiAndData = listOf(
     "data/AcademyLogic.kt",
     "data/CatalogCache.kt",
     "data/AppStore.kt",
+    "data/PinKdf.kt",
+    "data/PinThrottle.kt",
+    "data/UpdateCheck.kt",
     "data/AcademyApi.kt",
     "ui/AcademyViewModel.kt",
     "ui/AppRoot.kt",
@@ -29,6 +32,7 @@ val sharedUiAndData = listOf(
     "ui/Confetti.kt",
     "ui/ExamScreen.kt",
     "ui/HomeScreens.kt",
+    "ui/LearningScreens.kt",
     "ui/LessonScreen.kt",
     "ui/Motion.kt",
     "ui/MotionLogic.kt",
@@ -125,6 +129,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.8.1")
     implementation("org.json:json:20240303")
+    // The shared PIN verifier's Argon2id (desktop 1.0.4), the
+    // same Bouncy Castle provider as Android. Pinned in
+    // gradle/verification-metadata.xml.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.77")
     // JNA: DPAPI (Windows, via jna-platform Crypt32Util) and
     // libsecret / Secret Service (Linux) for the credential store.
     implementation("net.java.dev.jna:jna:5.14.0")
@@ -141,7 +149,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi)
             packageName = "sentinel-academy"
-            packageVersion = "1.0.3"
+            packageVersion = "1.0.4"
             description = "Sentinel Academy — courses, exams and certificates from Sentinel Safeguard"
             vendor = "Sentinel Safeguard LLC"
             linux {

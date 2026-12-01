@@ -294,6 +294,9 @@ class DesktopStore : AppStore {
 
         private const val KEY_PIN_HASH = "pin_hash"
         private const val KEY_PIN_SALT = "pin_salt"
+        private const val KEY_PIN_FAIL_COUNT = "pin_fail_count"
+        private const val KEY_PIN_LOCKOUT_LEVEL = "pin_lockout_level"
+        private const val KEY_PIN_LOCKOUT_UNTIL = "pin_lockout_until"
         private const val KEY_TOKEN = "session_token"
         private const val KEY_TOKEN_EXPIRES = "session_expires_at"
         private const val KEY_DEVICE_ID = "device_id"
@@ -350,38 +353,83 @@ class DesktopStore : AppStore {
         return id
     }
 
-    override fun hasPin(): Boolean = backend.get(KEY_PIN_HASH) != null && backend.get(KEY_PIN_SALT) != null
+    override fun hasPin(): Boolean = backend.get(KEY_PIN_HASH) != null
 
     override fun setPin(pin: String) {
-        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        backend.put(KEY_PIN_SALT, Base64.getEncoder().encodeToString(salt))
-        backend.put(KEY_PIN_HASH, Base64.getEncoder().encodeToString(hashPin(salt, pin)))
+        backend.put(KEY_PIN_HASH, PinKdf.newVerifier(pin))
+        backend.remove(KEY_PIN_SALT)
+        saveThrottle(PinThrottle.State())
     }
 
+    /** Throttled verifier check — Android's semantics exactly
+     *  (1.2.1): lockouts refuse even the correct PIN until they
+     *  expire, and a legacy salted-SHA-256 verifier migrates to
+     *  the Argon2id form on the next successful unlock. The
+     *  desktop lock is PIN only; no biometric surface exists
+     *  here and none is claimed. */
     override fun checkPin(pin: String): Boolean {
-        val saltB64 = backend.get(KEY_PIN_SALT) ?: return false
-        val hashB64 = backend.get(KEY_PIN_HASH) ?: return false
-        val salt = runCatching { Base64.getDecoder().decode(saltB64) }.getOrNull() ?: return false
-        val expected = runCatching { Base64.getDecoder().decode(hashB64) }.getOrNull() ?: return false
-        return MessageDigest.isEqual(expected, hashPin(salt, pin))
+        val now = System.currentTimeMillis()
+        val throttle = loadThrottle()
+        if (PinThrottle.isLocked(throttle, now)) return false
+        val verifier = backend.get(KEY_PIN_HASH) ?: return false
+        val ok = if (PinKdf.isV2(verifier)) {
+            PinKdf.verifyV2(pin, verifier)
+        } else {
+            checkLegacyPin(pin, verifier)
+        }
+        saveThrottle(
+            if (ok) PinThrottle.onSuccess(throttle)
+            else PinThrottle.onFailure(throttle, now),
+        )
+        return ok
     }
+
+    private fun checkLegacyPin(pin: String, expected: String): Boolean {
+        val saltB64 = backend.get(KEY_PIN_SALT) ?: return false
+        val salt = runCatching { Base64.getDecoder().decode(saltB64) }.getOrNull() ?: return false
+        val matches = MessageDigest.isEqual(
+            PinKdf.legacyVerifier(pin, salt).toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8),
+        )
+        if (matches) {
+            backend.put(KEY_PIN_HASH, PinKdf.newVerifier(pin))
+            backend.remove(KEY_PIN_SALT)
+        }
+        return matches
+    }
+
+    override fun pinRetryAfterMs(): Long =
+        PinThrottle.retryAfterMs(loadThrottle(), System.currentTimeMillis())
 
     override fun clearPin() {
         backend.remove(KEY_PIN_HASH); backend.remove(KEY_PIN_SALT)
+        backend.remove(KEY_PIN_FAIL_COUNT)
+        backend.remove(KEY_PIN_LOCKOUT_LEVEL)
+        backend.remove(KEY_PIN_LOCKOUT_UNTIL)
     }
 
     override fun clearAll() {
         // Remove every known key explicitly (Secret Service has no
         // bulk clear), then clear the file backends wholesale.
-        for (k in listOf(KEY_PIN_HASH, KEY_PIN_SALT, KEY_TOKEN, KEY_TOKEN_EXPIRES, KEY_DEVICE_ID)) {
+        for (k in listOf(
+            KEY_PIN_HASH, KEY_PIN_SALT, KEY_PIN_FAIL_COUNT,
+            KEY_PIN_LOCKOUT_LEVEL, KEY_PIN_LOCKOUT_UNTIL,
+            KEY_TOKEN, KEY_TOKEN_EXPIRES, KEY_DEVICE_ID,
+        )) {
             backend.remove(k)
         }
         backend.clear()
     }
 
-    private fun hashPin(salt: ByteArray, pin: String): ByteArray {
-        val digest = MessageDigest.getInstance("SHA-256")
-        digest.update(salt)
-        return digest.digest(pin.toByteArray(Charsets.UTF_8))
+    private fun loadThrottle(): PinThrottle.State = PinThrottle.State(
+        failCount = backend.get(KEY_PIN_FAIL_COUNT)?.toIntOrNull() ?: 0,
+        lockoutLevel = backend.get(KEY_PIN_LOCKOUT_LEVEL)?.toIntOrNull() ?: 0,
+        lockoutUntilMs = backend.get(KEY_PIN_LOCKOUT_UNTIL)?.toLongOrNull() ?: 0L,
+    )
+
+    private fun saveThrottle(state: PinThrottle.State) {
+        backend.put(KEY_PIN_FAIL_COUNT, state.failCount.toString())
+        backend.put(KEY_PIN_LOCKOUT_LEVEL, state.lockoutLevel.toString())
+        backend.put(KEY_PIN_LOCKOUT_UNTIL, state.lockoutUntilMs.toString())
     }
 }

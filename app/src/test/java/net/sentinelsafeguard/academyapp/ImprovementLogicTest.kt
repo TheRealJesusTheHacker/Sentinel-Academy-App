@@ -5,8 +5,10 @@ import net.sentinelsafeguard.academyapp.data.labCompletionPayload
 import net.sentinelsafeguard.academyapp.data.labFromMap
 import net.sentinelsafeguard.academyapp.data.lessonEnterablePreview
 import net.sentinelsafeguard.academyapp.data.resumeFromMap
+import net.sentinelsafeguard.academyapp.data.VIDEO_WRAPPER_BASE_URL
 import net.sentinelsafeguard.academyapp.data.videoFromMap
 import net.sentinelsafeguard.academyapp.data.videoNavigationAllowed
+import net.sentinelsafeguard.academyapp.data.youtubeEmbedHtml
 import net.sentinelsafeguard.academyapp.data.youtubeEmbedUrl
 import net.sentinelsafeguard.academyapp.data.youtubeIdWellFormed
 import org.junit.Assert.assertEquals
@@ -45,6 +47,55 @@ class ImprovementLogicTest {
         )
         assertNull(youtubeEmbedUrl("not a url!!"))
         assertNull(youtubeEmbedUrl(""))
+    }
+
+    // ---- Error 153 wrapper (1.2.1) ----
+
+    @Test
+    fun embedHtmlIsNullForMalformedIds() {
+        assertNull(youtubeEmbedHtml(""))
+        assertNull(youtubeEmbedHtml("not a url!!"))
+        assertNull(youtubeEmbedHtml("slash/in/id00"))
+        assertNull(youtubeEmbedHtml("x".repeat(21)))
+        // Attribute-breakout attempts are malformed ids, not HTML.
+        assertNull(youtubeEmbedHtml("abc\" onload=\"x"))
+        assertNull(youtubeEmbedHtml("dQw4w9WgXcQ?autoplay=1"))
+    }
+
+    @Test
+    fun embedHtmlWrapsExactlyTheEmbedUrlWithReferrerPolicy() {
+        val html = youtubeEmbedHtml("dQw4w9WgXcQ")!!
+        val embed = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
+        // Exactly one iframe, exactly one occurrence of the
+        // embed URL (the iframe's src and nothing else).
+        assertEquals(1, html.split("<iframe").size - 1)
+        assertEquals(1, html.split(embed).size - 1)
+        assertTrue(html.contains("src=\"$embed\""))
+        // The Referer the bare loadUrl lacked (Error 153).
+        assertTrue(html.contains("referrerpolicy=\"strict-origin-when-cross-origin\""))
+        assertTrue(html.contains("allowfullscreen"))
+        // Minimal inline CSS only: no margin, borderless frame
+        // filling the pane.
+        assertTrue(html.contains("margin:0"))
+        assertTrue(html.contains("iframe{border:0;width:100%;height:100%"))
+        // No script, no other remote load of any kind.
+        assertFalse(html.contains("<script"))
+        assertFalse(html.contains("http://"))
+    }
+
+    @Test
+    fun embedWrapperBaseIsAnArgumentNotADocumentOrNavigation() {
+        // The base origin is pinned as the loadDataWithBaseURL
+        // argument value…
+        assertEquals("https://academy.sentinelsafeguard.net/", VIDEO_WRAPPER_BASE_URL)
+        // …it never appears inside the wrapper HTML (nothing in
+        // the document loads it)…
+        val html = youtubeEmbedHtml("dQw4w9WgXcQ")!!
+        assertFalse(html.contains("academy.sentinelsafeguard.net"))
+        // …and the navigation law was NOT widened for it: the
+        // pane may never navigate to the Academy site itself.
+        assertFalse(videoNavigationAllowed(VIDEO_WRAPPER_BASE_URL))
+        assertFalse(videoNavigationAllowed("https://academy.sentinelsafeguard.net/embed/dQw4w9WgXcQ"))
     }
 
     @Test

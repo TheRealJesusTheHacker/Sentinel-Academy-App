@@ -218,7 +218,16 @@ private fun BlockView(block: Block) {
                     Row(Modifier.padding(vertical = 2.dp)) {
                         Text("•", style = MaterialTheme.typography.bodyLarge, color = SentinelGreen)
                         Spacer(Modifier.width(8.dp))
-                        Text(item, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+                        // Weighted (layout fit, 1.2.1): the
+                        // item text wraps inside the row's width
+                        // instead of measuring unbounded and
+                        // pushing past the screen edge.
+                        Text(
+                            item,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -233,7 +242,12 @@ private fun BlockView(block: Block) {
                             color = SentinelGreen,
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(item, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+                        Text(
+                            item,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -282,7 +296,12 @@ private fun BlockView(block: Block) {
                         Row(Modifier.padding(top = 4.dp)) {
                             Text("${i + 1}.", style = MaterialTheme.typography.bodyMedium, color = SentinelGreen)
                             Spacer(Modifier.width(8.dp))
-                            Text(item, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+                            Text(
+                                item,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }

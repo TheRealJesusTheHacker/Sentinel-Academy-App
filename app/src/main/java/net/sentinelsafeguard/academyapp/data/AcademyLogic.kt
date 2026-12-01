@@ -292,12 +292,72 @@ fun youtubeEmbedUrl(videoId: String): String? =
         null
     }
 
+/** The wrapper document's base URL (1.2.1, Error 153 fix).
+ *
+ *  YouTube's player refuses a bare WebView load of the embed
+ *  URL with Error 153 ("player configuration error"): the
+ *  request carries no valid HTTP Referer, because a top-level
+ *  loadUrl() has no embedding origin. The fix is the shape
+ *  YouTube documents for embeds: a real embedding PAGE whose
+ *  origin is the Referer. The pane therefore loads a minimal
+ *  local HTML wrapper (see youtubeEmbedHtml) via
+ *  loadDataWithBaseURL with THIS base — the Academy site's own
+ *  origin, the service the video belongs to.
+ *
+ *  This value is an ARGUMENT to loadDataWithBaseURL, never a
+ *  document the pane fetches: the wrapper HTML contains no
+ *  reference to it, no navigation to it is needed or allowed,
+ *  and videoNavigationAllowed below is deliberately NOT widened
+ *  for it. loadDataWithBaseURL assigns the data document this
+ *  origin locally; it performs no network load of the base. */
+const val VIDEO_WRAPPER_BASE_URL: String = "https://academy.sentinelsafeguard.net/"
+
+/** The local wrapper document for the player pane (1.2.1).
+ *
+ *  Exactly one element: an <iframe> whose src is the exact
+ *  nocookie embed URL for [videoId], carrying
+ *  referrerpolicy="strict-origin-when-cross-origin" so the
+ *  iframe's request tells YouTube the embedding origin (the
+ *  wrapper's base, VIDEO_WRAPPER_BASE_URL) — that Referer is
+ *  what Error 153 was missing. Inline CSS only: no scripts, no
+ *  external resources, nothing else loadable.
+ *
+ *  The id interpolated here has passed youtubeIdWellFormed
+ *  (^[A-Za-z0-9_-]{6,20}$): that charset contains no quote,
+ *  angle bracket, ampersand or whitespace, so it is
+ *  HTML-attribute-safe as-is and cannot break out of the src
+ *  attribute or the document. A malformed id returns null —
+ *  the pane then offers no playback rather than a guess, the
+ *  same rule as youtubeEmbedUrl. */
+fun youtubeEmbedHtml(videoId: String): String? {
+    val embedUrl = youtubeEmbedUrl(videoId) ?: return null
+    return """<!DOCTYPE html><html><head><meta charset="utf-8">""" +
+        """<style>html,body{margin:0;padding:0;height:100%;background:#000}""" +
+        """iframe{border:0;width:100%;height:100%;display:block}</style></head>""" +
+        """<body><iframe src="$embedUrl" """ +
+        """referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>""" +
+        """</body></html>"""
+}
+
 /** The locked player's navigation law, as a pure rule so the
  *  WebViewClient and the tests share one definition: a
  *  navigation is allowed ONLY to the exact embed URL shape —
  *  https, host www.youtube-nocookie.com, path /embed/<valid id>.
  *  Everything else (watch pages, youtu.be, other hosts, http,
- *  subpaths, query smuggling onto another path) is blocked. */
+ *  subpaths, query smuggling onto another path) is blocked.
+ *
+ *  The 1.2.1 wrapper (youtubeEmbedHtml) does NOT widen this
+ *  rule, deliberately:
+ *  - The wrapper document itself is loaded with
+ *    loadDataWithBaseURL — a local data load, not a navigation
+ *    to VIDEO_WRAPPER_BASE_URL, so the base origin never needs
+ *    to pass this rule and is not added to it (adding it would
+ *    let the pane navigate to the real Academy site, a page
+ *    this pane must never reach).
+ *  - The wrapper's one iframe loads the exact embed URL, which
+ *    already passes this rule unchanged if the WebView consults
+ *    it for the frame.
+ *  So every REMOTE navigation keeps the 1.2.0 law verbatim. */
 fun videoNavigationAllowed(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
     val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false

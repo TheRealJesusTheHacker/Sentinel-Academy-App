@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,6 +94,11 @@ fun PrimaryButton(
                 enabled = active,
                 onClick = onClick,
             )
+            // Touch floor (layout fit, 1.2.1): at least 48dp
+            // tall, and the height is a MINIMUM — at 1.3x font
+            // scale the label wraps/grows instead of clipping
+            // against a fixed height.
+            .heightIn(min = 48.dp)
             .padding(vertical = 13.dp, horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -133,6 +139,9 @@ fun GhostButton(
                 enabled = enabled,
                 onClick = onClick,
             )
+            // Touch floor, same rule as PrimaryButton: 48dp
+            // minimum height, free to grow with scaled text.
+            .heightIn(min = 48.dp)
             .padding(vertical = 11.dp, horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -187,6 +196,12 @@ fun ChoiceRow(
                 enabled = enabled,
                 onClick = onClick,
             )
+            // Touch floor + wrap (layout fit, 1.2.1): the row
+            // is at least 48dp tall, and the answer text takes
+            // the remaining width and WRAPS — a long choice on
+            // a 360dp screen used to push past the card edge
+            // because the text had no weight bound.
+            .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -208,6 +223,7 @@ fun ChoiceRow(
             text = text,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
         )
     }
 }

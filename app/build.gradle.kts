@@ -92,8 +92,21 @@ android {
         // and guest browsing with the server-gated first-lesson
         // preview. All four ride the shared API the web ships on
         // (mirror rule); every new field is additive-tolerant.
-        versionCode = 7
-        versionName = "1.2.0"
+        // 1.2.1 (2026-12-01): the unlock hardening the estate
+        //     audit ordered (E4) — the PIN verifier is Argon2id
+        //     now (Bouncy Castle, RFC 9106 second profile; old
+        //     salted-SHA-256 verifiers migrate on the next
+        //     successful unlock), PIN attempts are throttled
+        //     with escalating persisted lockouts, fingerprint
+        //     unlock is cryptographic (the Settings switch's
+        //     confirmation prompt seals a BIOMETRIC_STRONG
+        //     Keystore wrap whose unwrap is verified before the
+        //     app opens), and PINs run 6–12 digits. Plus the
+        //     owner's update standard: an in-app update check
+        //     against the site versions feed with a products
+        //     hand-off, in Settings → About. Desktop twin: 1.0.4.
+        versionCode = 8
+        versionName = "1.2.1"
     }
 
     signingConfigs {
@@ -230,6 +243,10 @@ dependencies {
     // automatic lock-screen prompt and the Settings enable
     // confirmation; no fingerprint material ever reaches the app.
     implementation("androidx.biometric:biometric:1.1.0")
+    // The PIN verifier's Argon2id (1.2.1): the Aegis-proven
+    // Bouncy Castle provider. Pinned in
+    // gradle/verification-metadata.xml like every dependency.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.77")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

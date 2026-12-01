@@ -13,10 +13,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -43,6 +47,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
 import net.sentinelsafeguard.academyapp.BuildConfig
 import net.sentinelsafeguard.academyapp.R
+import net.sentinelsafeguard.academyapp.data.BiometricKeyVault
 import net.sentinelsafeguard.academyapp.data.BiometricReadiness
 import net.sentinelsafeguard.academyapp.data.SecureStore
 import net.sentinelsafeguard.academyapp.data.biometricToggleReady
@@ -81,10 +86,24 @@ fun painterResource(id: Int): Painter = AndroidPainterResource(id)
 //
 // The law existed so no remote page could ever run inside the
 // app. This pane is built so that remains true in substance:
-// - The ONLY URL ever loaded is built by youtubeEmbedUrl() from
-//   a server-supplied video id validated against
+// - The ONLY remote URL the pane can ever reach is the exact
+//   embed URL inside the wrapper: built by youtubeEmbedUrl()
+//   from a server-supplied video id validated against
 //   ^[A-Za-z0-9_-]{6,20}$ — https://www.youtube-nocookie.com/
-//   embed/<id>, no parameters, no other input reaches loadUrl.
+//   embed/<id>, no parameters, no other input reaches the pane.
+// - 1.2.1 (Error 153 fix): the pane no longer loadUrl()s the
+//   embed directly. A bare top-level load carries no HTTP
+//   Referer, and YouTube's player answers that with Error 153
+//   ("player configuration error"). Instead the pane loads the
+//   minimal local wrapper from youtubeEmbedHtml() — one iframe
+//   pointing at the embed URL, referrerpolicy set — via
+//   loadDataWithBaseURL with baseUrl VIDEO_WRAPPER_BASE_URL
+//   (the Academy origin). The wrapper document IS the embedding
+//   page, so the iframe's request carries that origin as its
+//   Referer and the player accepts it. The base URL is an
+//   origin ASSIGNMENT for the data document, not a fetch: the
+//   wrapper contains no reference to it and the pane never
+//   navigates to the Academy site.
 // - JavaScript is on FOR THE EMBED ONLY (the nocookie player
 //   cannot run without it); file access, content access, DOM
 //   storage and mixed content are all OFF.
@@ -92,6 +111,8 @@ fun painterResource(id: Int): Painter = AndroidPainterResource(id)
 //   rule to EVERY navigation: anything that is not the exact
 //   embed URL shape is refused (returns true = handled/blocked),
 //   so links inside the player cannot take the pane anywhere.
+//   The rule is unchanged by the wrapper: the data load is not
+//   a navigation, and the iframe's embed URL already passes it.
 // - No other screen, component or code path creates a WebView;
 //   the pre-1.2.0 sweeps now pin exactly this one occurrence.
 // The desktop twin has no WebView at all: it hands off to the
@@ -101,14 +122,38 @@ fun painterResource(id: Int): Painter = AndroidPainterResource(id)
 
 @Composable
 fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
-    val embedUrl = net.sentinelsafeguard.academyapp.data.youtubeEmbedUrl(videoId)
-    if (embedUrl == null) {
+    val embedHtml = net.sentinelsafeguard.academyapp.data.youtubeEmbedHtml(videoId)
+    if (embedHtml == null) {
         // A malformed id offers no playback rather than a guess.
         Box(modifier = modifier.background(SentinelContainer))
         return
     }
+    // The pane is a 16:9 box by construction (layout fit,
+    // 1.2.1): full width, height derived from the ratio —
+    // never a fixed height and never unbounded, whatever the
+    // call site passes. A caller-supplied aspectRatio in
+    // [modifier] states the same ratio and composes harmlessly.
+    val paneModifier = modifier
+        .fillMaxWidth()
+        .aspectRatio(16f / 9f)
+    // One wrapper load for [id], shared by factory and update:
+    // the view's tag remembers which video it already shows, so
+    // recomposition never reloads the player mid-watch (the
+    // pre-1.2.1 code compared view.url to the embed URL; a data
+    // document's url is its base, so the tag is the honest
+    // witness now).
+    fun android.webkit.WebView.loadWrapper(id: String, html: String) {
+        tag = id
+        loadDataWithBaseURL(
+            net.sentinelsafeguard.academyapp.data.VIDEO_WRAPPER_BASE_URL,
+            html,
+            "text/html",
+            "utf-8",
+            null,
+        )
+    }
     androidx.compose.ui.viewinterop.AndroidView(
-        modifier = modifier,
+        modifier = paneModifier,
         factory = { context ->
             android.webkit.WebView(context).apply {
                 settings.javaScriptEnabled = true
@@ -135,11 +180,11 @@ fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
                     ): Boolean =
                         !net.sentinelsafeguard.academyapp.data.videoNavigationAllowed(url)
                 }
-                loadUrl(embedUrl)
+                loadWrapper(videoId, embedHtml)
             }
         },
         update = { view ->
-            if (view.url != embedUrl) view.loadUrl(embedUrl)
+            if (view.tag != videoId) view.loadWrapper(videoId, embedHtml)
         },
         onRelease = { view ->
             view.stopLoading()
@@ -147,6 +192,18 @@ fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
         },
     )
 }
+
+/** Edge-to-edge safe area (layout fit, 1.2.1), Android side:
+ *  on Android 15+ the window draws edge-to-edge by default, so
+ *  without this the top screen content slides under the status
+ *  bar and the bottom bar under the gesture bar. The root
+ *  surface pads its CONTENT by the system-bar insets (its
+ *  background still paints full-bleed). The desktop twin is an
+ *  identity: a desktop window's chrome is the window frame,
+ *  and there are no system bars to dodge. */
+@Composable
+fun Modifier.platformSafeAreaPadding(): Modifier =
+    windowInsetsPadding(WindowInsets.systemBars)
 
 /** True when the system asks for no animation (animator scale 0). */
 @Composable
@@ -221,13 +278,20 @@ fun biometricReadiness(context: Context): BiometricReadiness =
  *  outcome reported: every error (dismissed, negative button,
  *  lockout, hardware) simply closes the prompt and leaves
  *  whatever the user was doing — the PIN field — fully usable.
- *  The negative button is the PIN path, named as such. */
+ *  The negative button is the PIN path, named as such.
+ *
+ *  Since 1.2.1 the prompt can carry a [BiometricKeyVault]
+ *  cipher as its CryptoObject: the caller receives the
+ *  authenticated result and completes the cryptographic step
+ *  (verify the unwrap, or seal the enrolment) — a bare
+ *  success callback no longer opens anything by itself. */
 private fun showBiometricPrompt(
     context: Context,
     title: String,
     subtitle: String,
     negativeButtonText: String,
-    onSuccess: () -> Unit,
+    cryptoObject: BiometricPrompt.CryptoObject? = null,
+    onSuccess: (BiometricPrompt.AuthenticationResult) -> Unit,
 ) {
     val activity = context as? FragmentActivity ?: return
     val prompt = BiometricPrompt(
@@ -235,7 +299,7 @@ private fun showBiometricPrompt(
         ContextCompat.getMainExecutor(context),
         object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                onSuccess()
+                onSuccess(result)
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -255,14 +319,17 @@ private fun showBiometricPrompt(
             }
         }
         .build()
-    prompt.authenticate(info)
+    if (cryptoObject != null) prompt.authenticate(info, cryptoObject)
+    else prompt.authenticate(info)
 }
 
 /** The automatic prompt: when the app lands on its lock screen
- *  with fingerprint unlock on and ready, the prompt is simply
- *  THERE — no button press (the owner's standard). Fires once
- *  per lock cycle; a dismissal never re-fires until the app
- *  locks again. */
+ *  with fingerprint unlock on, ready, and ENROLLED (a wrapped
+ *  lock secret exists — 1.2.1), the prompt is simply THERE —
+ *  no button press (the owner's standard). Fires once per lock
+ *  cycle; a dismissal never re-fires until the app locks
+ *  again. The app unlocks only when the authenticated unwrap
+ *  verifies against the stored check hash. */
 @Composable
 private fun PlatformBiometricAutoPrompt(vm: AcademyViewModel) {
     val context = LocalContext.current
@@ -276,10 +343,12 @@ private fun PlatformBiometricAutoPrompt(vm: AcademyViewModel) {
             return@LaunchedEffect
         }
         val store = vm.store as? SecureStore ?: return@LaunchedEffect
+        val vault = BiometricKeyVault(context, store)
         if (!shouldAutoPromptBiometric(
                 locked = true,
                 hasPin = store.hasPin(),
                 enabled = store.biometricEnabled(),
+                wrapReady = vault.wrapReady(),
                 readiness = biometricReadiness(context),
                 alreadyPrompted = promptedThisLock,
             )
@@ -287,7 +356,16 @@ private fun PlatformBiometricAutoPrompt(vm: AcademyViewModel) {
             return@LaunchedEffect
         }
         promptedThisLock = true
-        showBiometricPrompt(context, title, subtitle, usePin) { vm.unlock() }
+        val cipher = vault.unlockCipher() ?: return@LaunchedEffect
+        showBiometricPrompt(
+            context, title, subtitle, usePin,
+            BiometricPrompt.CryptoObject(cipher),
+        ) { result ->
+            val authed = result.cryptoObject?.cipher
+            if (authed != null && vault.verifyUnlock(authed)) {
+                vm.unlock()
+            }
+        }
     }
 }
 
@@ -318,6 +396,20 @@ fun appVersionName(): String {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: ""
+    }
+}
+
+/** This build's versionCode for the update check (1.2.1) —
+ *  the Android feed comparison is by code, never by name.
+ *  The desktop twin returns null: its edition is not in the
+ *  feed, and the checker honestly reports no signal there. */
+@Composable
+fun appVersionCode(): Long? {
+    val context = LocalContext.current
+    return remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        }.getOrNull()
     }
 }
 
@@ -410,10 +502,34 @@ fun PlatformExtraSettings() {
                 if (!wantOn) {
                     store.setBiometricEnabled(false)
                     enabled = false
+                    // The wrap dies with the switch: blob,
+                    // check hash, and Keystore key.
+                    BiometricKeyVault(context, store).disable()
                 } else if (ready) {
-                    showBiometricPrompt(context, promptTitle, promptSubtitle, usePin) {
-                        store.setBiometricEnabled(true)
-                        enabled = true
+                    // Turning ON is the enrolment (1.2.1): the
+                    // confirmation prompt carries the wrap's
+                    // encrypt cipher, and the flag is written
+                    // only after the wrap is actually sealed —
+                    // the app can never be left "on" behind a
+                    // fingerprint that does not work, and the
+                    // prompt is cryptographic, not a UI flip.
+                    val vault = BiometricKeyVault(context, store)
+                    val cipher = try {
+                        vault.enrollmentCipher()
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (cipher != null) {
+                        showBiometricPrompt(
+                            context, promptTitle, promptSubtitle, usePin,
+                            BiometricPrompt.CryptoObject(cipher),
+                        ) { result ->
+                            val authed = result.cryptoObject?.cipher
+                            if (authed != null && vault.completeEnrollment(authed)) {
+                                store.setBiometricEnabled(true)
+                                enabled = true
+                            }
+                        }
                     }
                 }
             },

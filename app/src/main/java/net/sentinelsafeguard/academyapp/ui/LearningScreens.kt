@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,6 +93,11 @@ fun VideoPlayerScreen(video: VideoInfo, reduced: Boolean, onBack: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            // Scrollable (layout fit, 1.2.1): on a short
+            // viewport (landscape, split-screen, 1.3x font
+            // scale) the title + 16:9 pane can exceed the
+            // height; the pane must stay reachable, not clip.
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
     ) {
         GhostButton(stringResource(R.string.common_back), onClick = onBack, reduced = reduced)
@@ -242,6 +250,11 @@ fun LabScreen(
                             checked = if (isChecked) checked - idx else checked + idx
                             attemptedEarly = false
                         }
+                        // Touch floor (layout fit, 1.2.1):
+                        // the whole step row is the checkbox —
+                        // at least 48dp tall even for a one-line
+                        // step (24dp box + 16dp padding was 40).
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.Top,
                 ) {

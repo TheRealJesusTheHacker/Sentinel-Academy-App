@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.sentinelsafeguard.academyapp.R
 import kotlinx.coroutines.delay
@@ -63,10 +65,15 @@ fun StreakCard(vm: AcademyViewModel) {
         SectionLabel(stringResource(R.string.home_streak_title))
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.Bottom) {
+            // Layout fit (1.2.1): the current-streak text takes
+            // the flexible share so at 1.3x font scale the pair
+            // wraps/shrinks in place instead of pushing the
+            // longest-streak text off the card's right edge.
             Text(
                 text = stringResource(R.string.streak_current, s.current),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(12.dp))
             Text(
@@ -113,6 +120,11 @@ fun TrackCard(
                 text = track.kicker.uppercase(),
                 style = MaterialTheme.typography.labelLarge,
                 color = SentinelGreen,
+                // A long kicker ellipsizes in its weighted
+                // share rather than squeezing the access chip
+                // off the card (layout fit, 1.2.1).
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Box(
@@ -445,6 +457,11 @@ private fun CourseRoadCard(
                         .clickable(enabled = rowEnterable) {
                             onOpenLesson(track.slug, course.slug, lesson.slug)
                         }
+                        // Touch floor (layout fit, 1.2.1): a
+                        // lesson row is a primary navigation
+                        // target — at least 48dp tall (it was
+                        // ~38dp: 22dp box + 16dp padding).
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

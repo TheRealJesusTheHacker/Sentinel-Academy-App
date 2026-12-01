@@ -138,6 +138,15 @@ fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** Desktop twin of the safe-area seam (layout fit, 1.2.1):
+ *  identity — a desktop window has no system bars; its chrome
+ *  is the window frame, and shared surfaces must not gain
+ *  phantom padding for bars that do not exist. (@Composable
+ *  because the Android twin reads WindowInsets.systemBars,
+ *  a composable getter; the signatures must stay identical.) */
+@Composable
+fun Modifier.platformSafeAreaPadding(): Modifier = this
+
 @Composable
 fun rememberAcademyViewModel(): AcademyViewModel {
     val vm = remember {
@@ -154,7 +163,14 @@ fun rememberAcademyViewModel(): AcademyViewModel {
 }
 
 @Composable
-fun appVersionName(): String = "1.0.3"
+fun appVersionName(): String = "1.0.4"
+
+/** Desktop twin of the update-check seam (1.0.4): the feed
+ *  carries Android editions only, so there is no honest code
+ *  to compare — null makes the checker report no signal and
+ *  offer the products page, never a guess. */
+@Composable
+fun appVersionCode(): Long? = null
 
 @Composable
 fun rememberUrlOpener(): (String) -> Unit = remember {

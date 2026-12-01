@@ -16,6 +16,10 @@ import org.junit.Test
  * lock cycle), and it can never exist without the PIN behind
  * it — the PIN is the fallback every dismissed or failed
  * prompt lands on.
+ *
+ * 1.2.1 adds the sixth condition: a wrap must exist. Since the
+ * prompt became cryptographic, an enabled flag with nothing to
+ * unwrap must never fire it.
  */
 class BiometricLogicTest {
 
@@ -23,7 +27,7 @@ class BiometricLogicTest {
     fun autoPromptFiresOnTheLockScreenWhenOnAndReady() {
         assertTrue(
             shouldAutoPromptBiometric(
-                locked = true, hasPin = true, enabled = true,
+                locked = true, hasPin = true, enabled = true, wrapReady = true,
                 readiness = BiometricReadiness.READY, alreadyPrompted = false,
             ),
         )
@@ -33,7 +37,7 @@ class BiometricLogicTest {
     fun autoPromptNeverFiresOffTheLockScreen() {
         assertFalse(
             shouldAutoPromptBiometric(
-                locked = false, hasPin = true, enabled = true,
+                locked = false, hasPin = true, enabled = true, wrapReady = true,
                 readiness = BiometricReadiness.READY, alreadyPrompted = false,
             ),
         )
@@ -45,7 +49,7 @@ class BiometricLogicTest {
         // and no fallback for a dismissal — never prompt.
         assertFalse(
             shouldAutoPromptBiometric(
-                locked = true, hasPin = false, enabled = true,
+                locked = true, hasPin = false, enabled = true, wrapReady = true,
                 readiness = BiometricReadiness.READY, alreadyPrompted = false,
             ),
         )
@@ -55,7 +59,7 @@ class BiometricLogicTest {
     fun autoPromptRequiresTheUserToHaveTurnedItOn() {
         assertFalse(
             shouldAutoPromptBiometric(
-                locked = true, hasPin = true, enabled = false,
+                locked = true, hasPin = true, enabled = false, wrapReady = true,
                 readiness = BiometricReadiness.READY, alreadyPrompted = false,
             ),
         )
@@ -72,6 +76,7 @@ class BiometricLogicTest {
                 "readiness $readiness must not prompt",
                 shouldAutoPromptBiometric(
                     locked = true, hasPin = true, enabled = true,
+                    wrapReady = true,
                     readiness = readiness, alreadyPrompted = false,
                 ),
             )
@@ -82,8 +87,22 @@ class BiometricLogicTest {
     fun aDismissedPromptDoesNotLoopWithinTheSameLockCycle() {
         assertFalse(
             shouldAutoPromptBiometric(
-                locked = true, hasPin = true, enabled = true,
+                locked = true, hasPin = true, enabled = true, wrapReady = true,
                 readiness = BiometricReadiness.READY, alreadyPrompted = true,
+            ),
+        )
+    }
+
+    @Test
+    fun autoPromptRequiresAnEnrolledWrap() {
+        // Everything else right, but no wrap sealed yet (the
+        // flag alone opened the app before 1.2.1 — that was the
+        // cosmetic prompt the audit killed): never prompt.
+        assertFalse(
+            shouldAutoPromptBiometric(
+                locked = true, hasPin = true, enabled = true,
+                wrapReady = false,
+                readiness = BiometricReadiness.READY, alreadyPrompted = false,
             ),
         )
     }
