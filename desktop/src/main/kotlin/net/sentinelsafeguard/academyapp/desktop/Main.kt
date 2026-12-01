@@ -9,7 +9,7 @@ import net.sentinelsafeguard.academyapp.ui.painterResource
 import net.sentinelsafeguard.academyapp.R
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelTheme
 
-// Sentinel Academy Desktop 1.0.3 — the Compose Multiplatform port
+// Sentinel Academy Desktop 1.0.5 — the Compose Multiplatform port
 // of the Android app, against the same production Academy API,
 // the same session-token model, and its own stable per-install
 // sa-bid device id (see DesktopStore).

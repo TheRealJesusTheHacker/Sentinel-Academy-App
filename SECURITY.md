@@ -72,15 +72,41 @@ chosen shape keeps the rule's substance:
   to allow it: the pane still cannot navigate to the Academy
   site or anywhere else.
 - JavaScript is enabled for that embed only (the player cannot
-  run without it). File access, content access, DOM storage
-  and mixed content are off; zoom is off.
+  run without it). File access, content access and mixed
+  content are off; zoom is off.
+- Since 1.2.2, DOM storage and cookies are ON inside this
+  pane — first-party and third-party. This is a deliberate,
+  recorded widening, made because the stricter posture was
+  proven broken on the owner's device: with DOM storage off
+  and the WebView default cookie policy (which refuses
+  third-party cookies), the iframed player never initialized
+  — the pane showed a black box and nothing played, where
+  the pre-wrapper top-level load at least reached YouTube's
+  own error page. The player is a third-party iframe by
+  construction; third-party cookies and DOM storage are what
+  it needs to start. The confinement is the navigation rule
+  below, unchanged: the pane can only ever load the one
+  embed origin, so the cookies and storage it holds exist
+  only inside this WebView and only for YouTube's embed.
+  A plain `WebChromeClient` is attached (the player's chrome
+  expects one); it overrides nothing.
 - Every navigation is judged by the pure
   `videoNavigationAllowed` rule (unit-tested): anything that
   is not the exact embed URL shape is blocked, so the pane
   cannot be taken to another page, host, or scheme.
-- No cookies or credentials of the app's are shared with the
-  pane; it is created fresh for playback and destroyed on
-  release. The Academy session token never enters it.
+- No credentials of the app's are shared with the pane: the
+  cookies it holds are YouTube's own, set by the embed inside
+  the pane. The Academy session token never enters it (the
+  API client is a separate HttpURLConnection stack with its
+  own cookie handling). The pane is created fresh for
+  playback and destroyed on release.
+
+- The player screen's "Open on YouTube" button (1.2.2, both
+  surfaces) is the one deliberate exit from the pane: it hands
+  the watch page to the system browser / YouTube app through
+  the platform URL opener, built only from an id that passes
+  the same `youtubeIdWellFormed` validation the pane applies;
+  a malformed id renders no button.
 
 Any second WebView, or any widening of the allowed URL shape,
 is a new security decision, not an edit.

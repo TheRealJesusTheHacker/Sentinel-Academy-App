@@ -125,7 +125,11 @@ fun PlatformLifecycleEffects(vm: AcademyViewModel) {
  *  an honest handoff: the video's title surface plus a button
  *  that opens the watch page in the system browser. The locked
  *  in-app player is the Android pane; nothing here pretends
- *  playback happens inside the desktop window. */
+ *  playback happens inside the desktop window. Since 1.2.2
+ *  the shared VideoPlayerScreen also carries the same
+ *  "Open on YouTube" button under the pane on both surfaces
+ *  (Android had no escape at all before) — same action, the
+ *  platform URL opener. */
 @Composable
 fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
     val openUrl = rememberUrlOpener()
@@ -153,7 +157,7 @@ fun rememberAcademyViewModel(): AcademyViewModel {
         AcademyViewModel(
             store = DesktopStore(),
             catalogCacheDir = File(DesktopStore.configDir(), "catalog_cache"),
-            userAgent = "SentinelAcademyApp/1.0.3 (Desktop)",
+            userAgent = "SentinelAcademyApp/1.0.5 (Desktop)",
         )
     }
     DisposableEffect(vm) {
@@ -163,9 +167,9 @@ fun rememberAcademyViewModel(): AcademyViewModel {
 }
 
 @Composable
-fun appVersionName(): String = "1.0.4"
+fun appVersionName(): String = "1.0.5"
 
-/** Desktop twin of the update-check seam (1.0.4): the feed
+/** Desktop twin of the update-check seam (1.0.4+): the feed
  *  carries Android editions only, so there is no honest code
  *  to compare — null makes the checker report no signal and
  *  offer the products page, never a guess. */

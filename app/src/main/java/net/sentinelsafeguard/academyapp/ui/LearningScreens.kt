@@ -34,6 +34,7 @@ import net.sentinelsafeguard.academyapp.data.Course
 import net.sentinelsafeguard.academyapp.data.ResumeItem
 import net.sentinelsafeguard.academyapp.data.VideoInfo
 import net.sentinelsafeguard.academyapp.data.labAllChecked
+import net.sentinelsafeguard.academyapp.data.youtubeIdWellFormed
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelMuted
@@ -89,6 +90,7 @@ fun VideoCard(video: VideoInfo, reduced: Boolean, onWatch: (VideoInfo) -> Unit) 
 
 @Composable
 fun VideoPlayerScreen(video: VideoInfo, reduced: Boolean, onBack: () -> Unit) {
+    val openUrl = rememberUrlOpener()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -124,6 +126,25 @@ fun VideoPlayerScreen(video: VideoInfo, reduced: Boolean, onBack: () -> Unit) {
             videoId = video.id,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
         )
+        // "Open on YouTube" escape (1.2.2, mirror parity): the
+        // desktop pane has always carried this handoff; the
+        // phone had none, so a pane that cannot play was a dead
+        // end (owner's device, 2026-12-01). The button now
+        // lives here, under the pane on BOTH surfaces, wired
+        // through the platform URL opener (Android: ACTION_VIEW;
+        // desktop: the system browser). The id must pass the
+        // same validation the pane itself applies — a malformed
+        // id shows no button rather than a URL built from
+        // unvalidated input.
+        if (youtubeIdWellFormed(video.id)) {
+            Spacer(Modifier.height(16.dp))
+            GhostButton(
+                text = stringResource(R.string.video_open_external),
+                onClick = { openUrl("https://www.youtube.com/watch?v=${video.id}") },
+                modifier = Modifier.fillMaxWidth(),
+                reduced = reduced,
+            )
+        }
     }
 }
 

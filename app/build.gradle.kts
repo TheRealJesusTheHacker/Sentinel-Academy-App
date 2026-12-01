@@ -105,8 +105,19 @@ android {
         //     owner's update standard: an in-app update check
         //     against the site versions feed with a products
         //     hand-off, in Settings → About. Desktop twin: 1.0.4.
-        versionCode = 8
-        versionName = "1.2.1"
+        // 1.2.2 (2026-12-01): video player fix — the 1.2.1
+        //     wrapper pane rendered black and never played on
+        //     the owner's phone (the iframed player cannot
+        //     initialize with third-party cookies refused and
+        //     DOM storage off). The pane now enables cookies
+        //     (incl. third-party) and DOM storage for its one
+        //     WebView only, confined by the unchanged navigation
+        //     law, and attaches a plain WebChromeClient; the
+        //     shared player screen gains the "Open on YouTube"
+        //     escape under the pane on both surfaces (Android
+        //     had none). Desktop twin: 1.0.5.
+        versionCode = 9
+        versionName = "1.2.2"
     }
 
     signingConfigs {

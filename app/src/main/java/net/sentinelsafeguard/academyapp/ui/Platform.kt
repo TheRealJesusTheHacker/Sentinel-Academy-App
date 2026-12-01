@@ -105,8 +105,28 @@ fun painterResource(id: Int): Painter = AndroidPainterResource(id)
 //   wrapper contains no reference to it and the pane never
 //   navigates to the Academy site.
 // - JavaScript is on FOR THE EMBED ONLY (the nocookie player
-//   cannot run without it); file access, content access, DOM
-//   storage and mixed content are all OFF.
+//   cannot run without it); file access, content access and
+//   mixed content are all OFF.
+// - 1.2.2 (black-pane fix): DOM storage and cookies are ON
+//   for this pane — first-party AND third-party. The 1.2.1
+//   posture (DOM storage off; the WebView default cookie
+//   policy, which refuses third-party cookies) left the
+//   player unable to initialize: on the owner's phone the
+//   pane rendered its black box under the video title and
+//   nothing ever played, where 1.2.0's top-level load at
+//   least reached YouTube's own error page. The player is a
+//   third-party iframe by construction, so third-party
+//   cookies and DOM storage are what it needs to start.
+//   What confines that grant is the navigation law below:
+//   this WebView can only ever load the one embed origin,
+//   so any cookie or storage it holds exists only inside
+//   this WebView and only for YouTube's embed. No app
+//   credential can leak into it — the Academy session never
+//   enters this WebView (the API client is a separate
+//   HttpURLConnection stack with its own cookie handling,
+//   and nothing app-side is ever loaded here). A plain
+//   WebChromeClient is attached because the player's chrome
+//   (fullscreen, JS dialogs) expects one to exist.
 // - The WebViewClient applies the pure videoNavigationAllowed()
 //   rule to EVERY navigation: anything that is not the exact
 //   embed URL shape is refused (returns true = handled/blocked),
@@ -156,14 +176,27 @@ fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
         modifier = paneModifier,
         factory = { context ->
             android.webkit.WebView(context).apply {
+                // 1.2.2: the iframed player cannot initialize
+                // without cookies — third-party included, the
+                // player IS a third-party iframe — and DOM
+                // storage. Set before any load; confined to
+                // this WebView by the navigation law (see the
+                // law comment above).
+                val cookieManager = android.webkit.CookieManager.getInstance()
+                cookieManager.setAcceptCookie(true)
+                cookieManager.setAcceptThirdPartyCookies(this, true)
                 settings.javaScriptEnabled = true
-                settings.domStorageEnabled = false
+                settings.domStorageEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.setSupportZoom(false)
                 settings.mediaPlaybackRequiresUserGesture = false
                 settings.mixedContentMode =
                     android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                // Plain chrome client (1.2.2): the player
+                // expects one for fullscreen and JS dialogs;
+                // no overrides — nothing is widened by it.
+                webChromeClient = android.webkit.WebChromeClient()
                 webViewClient = object : android.webkit.WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: android.webkit.WebView?,
