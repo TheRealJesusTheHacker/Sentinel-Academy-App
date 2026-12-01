@@ -50,6 +50,8 @@
     <string name="lock_unlock">Desbloquear</string>
     <string name="lock_wrong">Ese PIN no coincide.</string>
     <string name="lock_signout">Cerrar sesión</string>
+    <string name="lock_biometric_subtitle">Usa tu huella para desbloquear, o cierra este aviso y escribe tu PIN.</string>
+    <string name="lock_biometric_use_pin">Usar PIN</string>
 
     <!-- Tabs -->
     <string name="nav_home">Inicio</string>
@@ -94,6 +96,34 @@
     <string name="road_done">Hecho</string>
     <string name="road_cooldown">El final se puede repetir en %1$s.</string>
     <string name="road_cert_ready">Tu certificado está listo para reclamar — mira el resultado tras tu final aprobado, o tu pestaña de Certificados.</string>
+
+    <!-- Video / laboratorios / continuar / vista previa (programa de mejora 2026-12-01) -->
+    <string name="video_section">VIDEO DEL CURSO</string>
+    <string name="video_watch">Ver el video</string>
+    <string name="video_episode">%1$s · Episodio %2$d</string>
+    <string name="video_open_external">Abrir en YouTube</string>
+    <string name="lab_section">LABORATORIO PRÁCTICO</string>
+    <string name="lab_meta">%1$d min · %2$d pasos</string>
+    <string name="lab_open">Abrir el laboratorio</string>
+    <string name="lab_done_badge">Laboratorio completo</string>
+    <string name="lab_steps_title">PASOS</string>
+    <string name="lab_verify">Comprueba: %1$s</string>
+    <string name="lab_attest_body">Haz cada paso en tus propios dispositivos y cuentas, márcalos al terminarlos y luego confirma. Confirma solo cuando de verdad hiciste los pasos — la Academy registra la finalización en tu cuenta.</string>
+    <string name="lab_attest">Hice estos pasos en mis propios dispositivos y cuentas</string>
+    <string name="lab_all_steps_first">Primero marca todos los pasos.</string>
+    <string name="lab_completed">Laboratorio completo — registrado en tu cuenta.</string>
+    <string name="lab_not_confirmed">La Academy no confirmó el laboratorio — no quedó registrado.</string>
+    <string name="lab_signin_required">Inicia sesión para registrar la finalización del laboratorio.</string>
+    <string name="home_continue_title">SIGUE APRENDIENDO</string>
+    <string name="home_continue_cta">Continuar</string>
+    <string name="resume_kind_lesson">Lección</string>
+    <string name="resume_kind_quiz">Cuestionario del curso</string>
+    <string name="resume_kind_final">Evaluación final</string>
+    <string name="preview_browse">Explorar los cursos primero</string>
+    <string name="preview_banner">Estás explorando como invitado. La primera lección de cada curso está abierta para leer; inicia sesión para responder las comprobaciones, hacer los laboratorios y guardar tu progreso.</string>
+    <string name="preview_signin">Iniciar sesión</string>
+    <string name="lesson_signin_title">Inicia sesión para continuar</string>
+    <string name="lesson_signin_body">Esta vista previa es de solo lectura. Inicia sesión para responder la comprobación, guardar tu progreso y abrir el resto del curso.</string>
 
     <!-- Lesson -->
     <string name="lesson_check_title">COMPRUEBA LO QUE APRENDISTE</string>
@@ -200,6 +230,13 @@
     <string name="settings_pin_short">Usa de 4 a 6 dígitos.</string>
     <string name="settings_pin_saved">PIN de bloqueo guardado.</string>
     <string name="settings_pin_removed">Bloqueo de la aplicación eliminado.</string>
+    <string name="settings_biometric_title">DESBLOQUEO CON HUELLA</string>
+    <string name="settings_biometric_body">Cuando está activado, la aplicación pide tu huella automáticamente cada vez que se bloquea — sin tocar ningún botón. Tu PIN siempre queda como respaldo: cierra el aviso de huella y escribe tu PIN. La huella nunca sale de este teléfono; Android solo le dice a la aplicación si coincidió.</string>
+    <string name="settings_biometric_on">El desbloqueo con huella está activado.</string>
+    <string name="settings_biometric_off">El desbloqueo con huella está desactivado.</string>
+    <string name="settings_biometric_requires_pin">Primero crea un PIN de la aplicación (arriba) — el PIN es el respaldo cuando no se puede usar la huella.</string>
+    <string name="settings_biometric_unavailable">Este dispositivo no tiene ninguna huella lista. Registra una en los ajustes de Android y vuelve aquí.</string>
+    <string name="settings_biometric_prompt_title">Activar el desbloqueo con huella</string>
     <string name="settings_signout">Cerrar sesión</string>
     <string name="settings_signout_body">Cerrar sesión termina solo la sesión de este dispositivo. Tu progreso y tus certificados quedan en tu cuenta.</string>
     <string name="settings_about">ACERCA DE</string>

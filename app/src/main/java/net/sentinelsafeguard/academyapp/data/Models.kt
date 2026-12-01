@@ -56,11 +56,62 @@ data class Me(
     /** track slug -> certificate code. */
     val certs: Map<String, String>,
     val certList: List<CertEntry>,
+    /** Next incomplete step per enrolled track (additive field,
+     *  IMPROVEMENT PROGRAM 2026-12-01). Absent on older servers —
+     *  an empty list renders NO resume card, never an error. */
+    val resume: List<ResumeItem> = emptyList(),
 )
 
 data class QuizBest(val pct: Int, val passed: Boolean)
 
 data class TrackProgress(val finalPassed: Boolean, val finalPct: Int?, val practicePct: Int?)
+
+/** A course/lesson video (IMPROVEMENT PROGRAM 2026-12-01):
+ *  the server's overlay names a published YouTube video by id
+ *  only — no URL is carried, so the one playback URL the app can
+ *  build is the locked youtube-nocookie embed (AcademyLogic). */
+data class VideoInfo(
+    val id: String,
+    val title: String,
+    val series: String,
+    val episode: Int,
+    /** Lesson slug this video is matched to, when the overlay
+     *  matched it to one lesson rather than the whole course. */
+    val lesson: String?,
+)
+
+/** One hands-on lab step: the instruction ([t]) and the line
+ *  that tells the learner how they know it worked ([verify]).
+ *  Lab content arrives from the server (English for expert-es —
+ *  recorded in the program record; the app never translates
+ *  server content itself). */
+data class LabStep(val t: String, val verify: String)
+
+/** A hands-on lab (IMPROVEMENT PROGRAM 2026-12-01): the FULL
+ *  object rides on the catalog course; completion is a separate
+ *  server fact ([Course.labDone] in the authenticated overlay),
+ *  never a local checkbox state. */
+data class LabInfo(
+    val id: String,
+    val title: String,
+    val intro: String,
+    val minutes: Int,
+    val steps: List<LabStep>,
+    val stepCount: Int,
+)
+
+/** One "continue learning" entry from /api/me's `resume`
+ *  (IMPROVEMENT PROGRAM 2026-12-01): the next incomplete step
+ *  per enrolled track. [kind] is the server's vocabulary —
+ *  "lesson" | "quiz" | "final" today; unknown kinds degrade to
+ *  opening the track road, never to a dead tap. */
+data class ResumeItem(
+    val track: String,
+    val course: String,
+    val lesson: String?,
+    val title: String,
+    val kind: String,
+)
 
 data class CertEntry(
     val code: String,
@@ -109,6 +160,15 @@ data class Course(
     /** "complete" | "open" | "locked" with session; null anonymous. */
     val state: String?,
     val modules: List<Module>,
+    /** Course video overlay (additive; null when the course has
+     *  no published video or the server predates the overlay). */
+    val video: VideoInfo? = null,
+    /** Full lab object (additive; null when the course has no
+     *  lab). */
+    val lab: LabInfo? = null,
+    /** Server-confirmed lab completion, authenticated overlay
+     *  only; null anonymous (unknown, not "not done"). */
+    val labDone: Boolean? = null,
 )
 
 data class QuizInfo(val draw: Int, val passPct: Int, val pool: Int)
@@ -141,6 +201,9 @@ data class LessonPayload(
     val prev: LessonNav?,
     val next: LessonNav?,
     val done: Boolean,
+    /** Lesson-matched (or course) video, when the payload
+     *  carries one (additive, IMPROVEMENT PROGRAM 2026-12-01). */
+    val video: VideoInfo? = null,
 )
 
 data class LessonNav(val course: String, val lesson: String)

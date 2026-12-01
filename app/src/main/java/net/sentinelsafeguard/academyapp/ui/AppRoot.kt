@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,8 @@ private sealed interface Detail {
     data class Road(val trackSlug: String) : Detail
     data class Lesson(val track: String, val course: String, val lesson: String) : Detail
     data class Exam(val track: String, val kind: String, val course: String?, val mode: String?) : Detail
+    data class Lab(val track: String, val course: String) : Detail
+    data class Video(val video: net.sentinelsafeguard.academyapp.data.VideoInfo) : Detail
 }
 
 @Composable
@@ -71,12 +74,48 @@ fun AppRoot() {
     val reduced = rememberReducedMotion()
     var tab by remember { mutableStateOf(Tab.HOME) }
     var detail by remember { mutableStateOf<Detail?>(null) }
+    // Where a video was opened from, so its Back returns there
+    // (road or lesson), not to the top.
+    var videoReturn by remember { mutableStateOf<Detail?>(null) }
+    val openVideo: (net.sentinelsafeguard.academyapp.data.VideoInfo) -> Unit = { v ->
+        videoReturn = detail
+        detail = Detail.Video(v)
+    }
+    val requireSignIn: () -> Unit = {
+        detail = null
+        videoReturn = null
+        vm.exitPreviewToAuth()
+    }
+    val openResume: (net.sentinelsafeguard.academyapp.data.ResumeItem) -> Unit = { item ->
+        detail = when {
+            item.kind == "quiz" -> Detail.Exam(item.track, "quiz", item.course, null)
+            item.kind == "final" -> Detail.Exam(item.track, "final", null, "exam")
+            item.lesson != null -> {
+                vm.openLesson(item.track, item.course, item.lesson)
+                Detail.Lesson(item.track, item.course, item.lesson)
+            }
+            else -> Detail.Road(item.track)
+        }
+    }
 
     PlatformLifecycleEffects(vm)
+
+    // Navigation never outlives the auth surface: landing on
+    // AUTH (sign-out, expiry, preview exit) clears any detail a
+    // previous phase left open, so guest browsing always starts
+    // at the tracks list.
+    LaunchedEffect(vm.phase) {
+        if (vm.phase == AppPhase.AUTH) {
+            detail = null
+            videoReturn = null
+        }
+    }
 
     PlatformBackHandler(enabled = detail != null) {
         detail = when (val d = detail) {
             is Detail.Lesson -> Detail.Road(d.track)
+            is Detail.Lab -> Detail.Road(d.track)
+            is Detail.Video -> videoReturn
             is Detail.Exam -> {
                 vm.clearExam()
                 Detail.Road(d.track)
@@ -95,6 +134,83 @@ fun AppRoot() {
             AppPhase.LOCKED -> LockScreen(vm, reduced)
             AppPhase.AUTH -> AuthScreen(vm, reduced)
             AppPhase.PENDING_CONFIRM -> PendingConfirmScreen(vm)
+            AppPhase.PREVIEW -> {
+                // Guest browsing: the anonymous catalog, the
+                // road, the first lesson of each course, course
+                // videos and labs to read — every gated action
+                // routes to the sign-in prompt, and the header
+                // states the terms up front.
+                Column(Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SentinelSurfaceVariant)
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.preview_banner),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SentinelMuted,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        GhostButton(
+                            text = stringResource(R.string.preview_signin),
+                            reduced = reduced,
+                            onClick = requireSignIn,
+                        )
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        when (val d = detail) {
+                            is Detail.Road -> TrackRoadScreen(
+                                vm = vm,
+                                trackSlug = d.trackSlug,
+                                reduced = reduced,
+                                onOpenLesson = { t, c, l ->
+                                    vm.openLesson(t, c, l)
+                                    detail = Detail.Lesson(t, c, l)
+                                },
+                                onStartQuiz = { _, _ -> requireSignIn() },
+                                onStartFinal = { _, _ -> requireSignIn() },
+                                onOpenVideo = openVideo,
+                                onOpenLab = { t, c -> detail = Detail.Lab(t, c) },
+                            )
+                            is Detail.Lesson -> LessonScreen(
+                                vm = vm,
+                                reduced = reduced,
+                                onNavigateLesson = { t, c, l ->
+                                    vm.openLesson(t, c, l)
+                                    detail = Detail.Lesson(t, c, l)
+                                },
+                                onBack = { detail = Detail.Road(d.track) },
+                                onRequireSignIn = requireSignIn,
+                                onOpenVideo = openVideo,
+                            )
+                            is Detail.Lab -> LabScreen(
+                                vm = vm,
+                                trackSlug = d.track,
+                                courseSlug = d.course,
+                                reduced = reduced,
+                                onBack = { detail = Detail.Road(d.track) },
+                                onRequireSignIn = requireSignIn,
+                            )
+                            is Detail.Video -> VideoPlayerScreen(
+                                video = d.video,
+                                reduced = reduced,
+                                onBack = { detail = videoReturn },
+                            )
+                            is Detail.Exam -> {
+                                // Exams never open for guests; the
+                                // road's quiz/final callbacks route
+                                // to sign-in before this can render.
+                                LoadingBlock()
+                            }
+                            null -> TracksScreen(vm, reduced) { t: Track ->
+                                detail = Detail.Road(t.slug)
+                            }
+                        }
+                    }
+                }
+            }
             AppPhase.MAIN -> {
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -113,6 +229,8 @@ fun AppRoot() {
                                 onStartFinal = { t, mode ->
                                     detail = Detail.Exam(t, "final", null, mode)
                                 },
+                                onOpenVideo = openVideo,
+                                onOpenLab = { t, c -> detail = Detail.Lab(t, c) },
                             )
                             is Detail.Lesson -> LessonScreen(
                                 vm = vm,
@@ -122,6 +240,21 @@ fun AppRoot() {
                                     detail = Detail.Lesson(t, c, l)
                                 },
                                 onBack = { detail = Detail.Road(d.track) },
+                                onRequireSignIn = requireSignIn,
+                                onOpenVideo = openVideo,
+                            )
+                            is Detail.Lab -> LabScreen(
+                                vm = vm,
+                                trackSlug = d.track,
+                                courseSlug = d.course,
+                                reduced = reduced,
+                                onBack = { detail = Detail.Road(d.track) },
+                                onRequireSignIn = requireSignIn,
+                            )
+                            is Detail.Video -> VideoPlayerScreen(
+                                video = d.video,
+                                reduced = reduced,
+                                onBack = { detail = videoReturn },
                             )
                             is Detail.Exam -> ExamScreen(
                                 vm = vm,
@@ -137,9 +270,11 @@ fun AppRoot() {
                                 },
                             )
                             null -> when (tab) {
-                                Tab.HOME -> HomeScreen(vm, reduced) { t: Track ->
-                                    detail = Detail.Road(t.slug)
-                                }
+                                Tab.HOME -> HomeScreen(
+                                    vm, reduced,
+                                    onOpenRoad = { t: Track -> detail = Detail.Road(t.slug) },
+                                    onResume = openResume,
+                                )
                                 Tab.TRACKS -> TracksScreen(vm, reduced) { t: Track ->
                                     detail = Detail.Road(t.slug)
                                 }

@@ -51,6 +51,8 @@
     <string name="lock_unlock">Unlock</string>
     <string name="lock_wrong">That PIN did not match.</string>
     <string name="lock_signout">Sign out instead</string>
+    <string name="lock_biometric_subtitle">Use your fingerprint to unlock, or dismiss this and enter your PIN.</string>
+    <string name="lock_biometric_use_pin">Use PIN</string>
 
     <!-- Tabs -->
     <string name="nav_home">Home</string>
@@ -95,6 +97,34 @@
     <string name="road_done">Done</string>
     <string name="road_cooldown">Final retakes reopen in %1$s.</string>
     <string name="road_cert_ready">Your certificate is ready to claim — see the result after your passing final, or your Certificates tab.</string>
+
+    <!-- Video / labs / resume / preview (improvement program 2026-12-01) -->
+    <string name="video_section">COURSE VIDEO</string>
+    <string name="video_watch">Watch the video</string>
+    <string name="video_episode">%1$s · Episode %2$d</string>
+    <string name="video_open_external">Open on YouTube</string>
+    <string name="lab_section">HANDS-ON LAB</string>
+    <string name="lab_meta">%1$d min · %2$d steps</string>
+    <string name="lab_open">Open the lab</string>
+    <string name="lab_done_badge">Lab complete</string>
+    <string name="lab_steps_title">STEPS</string>
+    <string name="lab_verify">Check: %1$s</string>
+    <string name="lab_attest_body">Work through every step on your own devices and accounts, check each one off as you finish it, then confirm. Only confirm when you really did the steps — the Academy records the completion on your account.</string>
+    <string name="lab_attest">I did these steps on my own devices and accounts</string>
+    <string name="lab_all_steps_first">Check off every step first.</string>
+    <string name="lab_completed">Lab complete — recorded on your account.</string>
+    <string name="lab_not_confirmed">The Academy did not confirm the lab — it was not recorded.</string>
+    <string name="lab_signin_required">Sign in to record lab completion.</string>
+    <string name="home_continue_title">CONTINUE LEARNING</string>
+    <string name="home_continue_cta">Continue</string>
+    <string name="resume_kind_lesson">Lesson</string>
+    <string name="resume_kind_quiz">Course quiz</string>
+    <string name="resume_kind_final">Final assessment</string>
+    <string name="preview_browse">Browse the courses first</string>
+    <string name="preview_banner">You are browsing as a guest. The first lesson of each course is open to read; sign in to answer checks, do labs, and save your progress.</string>
+    <string name="preview_signin">Sign in</string>
+    <string name="lesson_signin_title">Sign in to continue</string>
+    <string name="lesson_signin_body">This preview is read-only. Sign in to answer the check, save your progress, and open the rest of the course.</string>
 
     <!-- Lesson -->
     <string name="lesson_check_title">CHECK YOUR UNDERSTANDING</string>
@@ -201,6 +231,13 @@
     <string name="settings_pin_short">Use 4 to 6 digits.</string>
     <string name="settings_pin_saved">App lock PIN saved.</string>
     <string name="settings_pin_removed">App lock removed.</string>
+    <string name="settings_biometric_title">FINGERPRINT UNLOCK</string>
+    <string name="settings_biometric_body">When this is on, the app asks for your fingerprint automatically every time it locks — no button to press. Your PIN always stays as the fallback: dismiss the fingerprint prompt and enter your PIN instead. The fingerprint itself never leaves this phone; Android only tells the app whether it matched.</string>
+    <string name="settings_biometric_on">Fingerprint unlock is on.</string>
+    <string name="settings_biometric_off">Fingerprint unlock is off.</string>
+    <string name="settings_biometric_requires_pin">Set an app PIN first (above) — the PIN is the fallback whenever a fingerprint cannot be used.</string>
+    <string name="settings_biometric_unavailable">No fingerprint is ready on this device. Enrol one in Android settings, then come back here.</string>
+    <string name="settings_biometric_prompt_title">Turn on fingerprint unlock</string>
     <string name="settings_signout">Sign out</string>
     <string name="settings_signout_body">Signing out ends this device\'s session only. Your progress and certificates stay on your account.</string>
     <string name="settings_about">ABOUT</string>

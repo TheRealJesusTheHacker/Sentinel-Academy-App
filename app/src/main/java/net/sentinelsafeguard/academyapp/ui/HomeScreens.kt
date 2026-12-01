@@ -30,9 +30,12 @@ import androidx.compose.ui.unit.dp
 import net.sentinelsafeguard.academyapp.R
 import kotlinx.coroutines.delay
 import net.sentinelsafeguard.academyapp.data.Course
+import net.sentinelsafeguard.academyapp.data.ResumeItem
 import net.sentinelsafeguard.academyapp.data.Track
+import net.sentinelsafeguard.academyapp.data.VideoInfo
 import net.sentinelsafeguard.academyapp.data.courseEnterable
 import net.sentinelsafeguard.academyapp.data.finalUnlocked
+import net.sentinelsafeguard.academyapp.data.lessonEnterablePreview
 import net.sentinelsafeguard.academyapp.data.trackProgress
 import net.sentinelsafeguard.academyapp.data.weeklyGoalFraction
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelAmber
@@ -185,6 +188,17 @@ fun TrackCard(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { vm.enroll(track.slug) },
             )
+        } else {
+            // Guest browsing (preview): no account to enroll —
+            // the road itself is the surface, with the first
+            // lesson of each course open (server-gated).
+            Spacer(Modifier.height(12.dp))
+            GhostButton(
+                text = stringResource(R.string.track_view_road),
+                reduced = reduced,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onOpenRoad(track) },
+            )
         }
     }
 }
@@ -194,6 +208,7 @@ fun HomeScreen(
     vm: AcademyViewModel,
     reduced: Boolean,
     onOpenRoad: (Track) -> Unit,
+    onResume: (ResumeItem) -> Unit = {},
 ) {
     val entrance = rememberListEntrance(active = vm.catalog != null, reduced = reduced)
     LazyColumn(
@@ -208,6 +223,12 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(16.dp))
             StreakCard(vm)
+            // Continue learning (2026-12-01): renders only when
+            // /api/me carried resume entries; absent otherwise.
+            if (!vm.me?.resume.isNullOrEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                ContinueLearningCard(vm, reduced, onResume)
+            }
             Spacer(Modifier.height(20.dp))
             SectionLabel(stringResource(R.string.home_my_tracks))
             Spacer(Modifier.height(10.dp))
@@ -294,6 +315,8 @@ fun TrackRoadScreen(
     onOpenLesson: (track: String, course: String, lesson: String) -> Unit,
     onStartQuiz: (track: String, course: String) -> Unit,
     onStartFinal: (track: String, mode: String) -> Unit,
+    onOpenVideo: (VideoInfo) -> Unit = {},
+    onOpenLab: (track: String, course: String) -> Unit = { _, _ -> },
 ) {
     val track = vm.catalog?.tracks?.firstOrNull { it.slug == trackSlug }
     LaunchedEffect(trackSlug) { vm.refreshCooldown(trackSlug) }
@@ -332,7 +355,14 @@ fun TrackRoadScreen(
         val core = track.courses.filter { !it.elective }
         val electives = track.courses.filter { it.elective }
         itemsIndexed(core) { _, course ->
-            CourseRoadCard(vm, track, course, reduced, onOpenLesson, onStartQuiz)
+            Column {
+                CourseRoadCard(vm, track, course, reduced, onOpenLesson, onStartQuiz)
+                course.video?.let { video ->
+                    Spacer(Modifier.height(12.dp))
+                    VideoCard(video, reduced, onOpenVideo)
+                }
+                LabRoadSection(course, reduced) { onOpenLab(track.slug, course.slug) }
+            }
             Spacer(Modifier.height(12.dp))
         }
         item {
@@ -345,7 +375,14 @@ fun TrackRoadScreen(
                 Spacer(Modifier.height(10.dp))
             }
             itemsIndexed(electives) { _, course ->
-                CourseRoadCard(vm, track, course, reduced, onOpenLesson, onStartQuiz)
+                Column {
+                    CourseRoadCard(vm, track, course, reduced, onOpenLesson, onStartQuiz)
+                    course.video?.let { video ->
+                        Spacer(Modifier.height(12.dp))
+                        VideoCard(video, reduced, onOpenVideo)
+                    }
+                    LabRoadSection(course, reduced) { onOpenLab(track.slug, course.slug) }
+                }
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -362,6 +399,12 @@ private fun CourseRoadCard(
     onStartQuiz: (String, String) -> Unit,
 ) {
     val enterable = courseEnterable(course.state)
+    val signedIn = vm.isSignedIn()
+    // Guest preview: the first lesson in the road's own order is
+    // the one open door (the server enforces the same gate on
+    // the lesson fetch itself — this only keeps the other rows
+    // from inviting a doomed tap).
+    val firstLessonId = course.modules.flatMap { it.lessons }.firstOrNull()?.id
     val quizBest = vm.me?.quizzes?.get("${track.slug}--${course.slug}")
     val allLessonsDone = course.modules.all { m -> m.lessons.all { it.done == true } } &&
         course.modules.any { it.lessons.isNotEmpty() }
@@ -390,11 +433,16 @@ private fun CourseRoadCard(
                 Spacer(Modifier.height(4.dp))
             }
             module.lessons.forEach { lesson ->
+                val rowEnterable = lessonEnterablePreview(
+                    signedIn = signedIn,
+                    courseState = course.state,
+                    isFirstLessonOfCourse = lesson.id == firstLessonId,
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = enterable) {
+                        .clickable(enabled = rowEnterable) {
                             onOpenLesson(track.slug, course.slug, lesson.slug)
                         }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -415,7 +463,7 @@ private fun CourseRoadCard(
                     Text(
                         text = lesson.title,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = if (enterable) MaterialTheme.colorScheme.onBackground else SentinelMuted,
+                        color = if (rowEnterable) MaterialTheme.colorScheme.onBackground else SentinelMuted,
                         modifier = Modifier.weight(1f),
                     )
                     Text(

@@ -381,6 +381,19 @@ class AcademyApi(
             put("track", track); put("course", course); put("lesson", lesson)
         }) { true }
 
+    /** Lab completion (IMPROVEMENT PROGRAM 2026-12-01): the
+     *  learner's attestation, recorded server-side. The body is
+     *  exactly the pure payload (track + course); the answer is
+     *  {"ok": true, "done": true} and ONLY a confirmed `done`
+     *  counts — a 200 that does not confirm it is reported as
+     *  not-done, never dressed as success (the DA-4 rule). */
+    suspend fun labComplete(track: String, course: String): ApiResult<Boolean> {
+        val p = labCompletionPayload(track, course)
+        return call("POST", "/api/app/lab", JSONObject().apply {
+            for ((k, v) in p) put(k, v)
+        }) { it.optBoolean("done", false) && it.optBoolean("ok", false) }
+    }
+
     // ---------------- Exams (§4.3/§4.4, reused as-is) ----------------
 
     suspend fun paper(track: String, kind: String, course: String?, mode: String?): ApiResult<Paper> =
@@ -449,6 +462,11 @@ class AcademyApi(
             tracks = tracks,
             certs = certs,
             certList = json.optJSONArray("cert_list").toCertList(),
+            resume = json.optJSONArray("resume")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    resumeFromMap(arr.optJSONObject(i)?.toMap())
+                }
+            } ?: emptyList(),
         )
     }
 
@@ -496,6 +514,11 @@ class AcademyApi(
                     },
                     state = c.optString("state").takeIf { it.isNotBlank() },
                     modules = modules,
+                    video = videoFromMap(c.optJSONObject("video")?.toMap()),
+                    lab = labFromMap(c.optJSONObject("lab")?.toMap()),
+                    labDone = if (c.has("lab_done") && !c.isNull("lab_done")) {
+                        overlay = true; c.optBoolean("lab_done")
+                    } else null,
                 )
             }
             Track(
@@ -560,6 +583,7 @@ class AcademyApi(
             prev = nav("prev"),
             next = nav("next"),
             done = json.optBoolean("done", false),
+            video = videoFromMap(json.optJSONObject("video")?.toMap()),
         )
     }
 
@@ -629,6 +653,33 @@ class AcademyApi(
             missed = missed,
         )
     }
+
+    /** JSONObject tree -> the Map shapes the pure parsers in
+     *  AcademyLogic consume (video/lab/resume). Numbers keep
+     *  their JSON types (Int/Long/Double all read as Number by
+     *  the parsers); JSONObject.NULL becomes null. */
+    private fun JSONObject.toMap(): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for (key in keys()) {
+            out[key] = when (val v = get(key)) {
+                is JSONObject -> v.toMap()
+                is JSONArray -> v.toAnyList()
+                JSONObject.NULL -> null
+                else -> v
+            }
+        }
+        return out
+    }
+
+    private fun JSONArray.toAnyList(): List<Any?> =
+        (0 until length()).map { i ->
+            when (val v = get(i)) {
+                is JSONObject -> v.toMap()
+                is JSONArray -> v.toAnyList()
+                JSONObject.NULL -> null
+                else -> v
+            }
+        }
 
     private fun JSONArray?.toStringList(): List<String> {
         if (this == null) return emptyList()

@@ -2,8 +2,8 @@ package net.sentinelsafeguard.academyapp
 
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.fragment.app.FragmentActivity
 import net.sentinelsafeguard.academyapp.ui.AppRoot
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelTheme
 
@@ -16,7 +16,13 @@ import net.sentinelsafeguard.academyapp.ui.theme.SentinelTheme
 // student's record. The window is protected before there is
 // anything in it worth protecting, so the habit ships with the
 // scaffold rather than being retrofitted.
-class MainActivity : ComponentActivity() {
+//
+// 1.1.4: the activity is a FragmentActivity (the family's Mail
+// App shape) because androidx.biometric's BiometricPrompt —
+// the automatic fingerprint prompt on the lock screen — can
+// only be hosted by one. Nothing else about the activity
+// changes: it is still the single Compose host.
+class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

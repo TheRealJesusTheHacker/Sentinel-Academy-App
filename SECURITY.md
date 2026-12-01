@@ -24,6 +24,37 @@
   only with the owner's custodied key, and the release workflow
   asserts the signing certificate's fingerprint before publishing.
 
+## The one WebView (1.2.0, recorded exception)
+
+The family rule was zero WebView: no remote page runs inside
+the app. Course videos (owner's improvement program,
+2026-12-01) are YouTube embeds, and YouTube offers no native
+player that is not either a WebView or a Google SDK (a new
+third-party dependency, which the pinned graph forbids). The
+chosen shape keeps the rule's substance:
+
+- Exactly one WebView exists, in `ui/Platform.kt`
+  (`VideoPlayerPane`, Android only; the desktop edition hands
+  off to the system browser and has no WebView).
+- It loads exactly one URL shape, built in code from a
+  server-supplied video id validated against
+  `^[A-Za-z0-9_-]{6,20}$`:
+  `https://www.youtube-nocookie.com/embed/<id>` — no other
+  input can reach `loadUrl`.
+- JavaScript is enabled for that embed only (the player cannot
+  run without it). File access, content access, DOM storage
+  and mixed content are off; zoom is off.
+- Every navigation is judged by the pure
+  `videoNavigationAllowed` rule (unit-tested): anything that
+  is not the exact embed URL shape is blocked, so the pane
+  cannot be taken to another page, host, or scheme.
+- No cookies or credentials of the app's are shared with the
+  pane; it is created fresh for playback and destroyed on
+  release. The Academy session token never enters it.
+
+Any second WebView, or any widening of the allowed URL shape,
+is a new security decision, not an edit.
+
 ## Reporting
 
 Security issues with Sentinel Safeguard software:

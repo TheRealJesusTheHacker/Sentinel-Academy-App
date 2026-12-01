@@ -138,12 +138,8 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "net.sentinelsafeguard.academyapp.desktop.MainKt"
-
-    buildTypes.release.proguard {
-        configurationFiles.from("proguard-rules.pro")
-    }
         nativeDistributions {
-            targetFormats(TargetFormat.Deb, TargetFormat.Exe)
+            targetFormats(TargetFormat.Deb, TargetFormat.Msi)
             packageName = "sentinel-academy"
             packageVersion = "1.0.3"
             description = "Sentinel Academy — courses, exams and certificates from Sentinel Safeguard"

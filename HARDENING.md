@@ -25,8 +25,14 @@ re-audit (the family cycle is build → audit → fix → re-audit).
 - Token storage: API credential material goes into SecureStore
   only — never plain preferences, never logs.
 - Lesson-content rendering: the sanitized-subset rule in
-  docs/API-CONTRACT.md Area 3 — no raw HTML reaches a renderer;
-  the app has no WebView, and none is to be added.
+  docs/API-CONTRACT.md Area 3 — no raw HTML reaches a renderer.
+  Lessons still render natively with no WebView. The ONE WebView
+  in the app (1.2.0, improvement program) is the locked video
+  pane in ui/Platform.kt: it loads only the youtube-nocookie
+  embed URL built from a validated video id, JavaScript on for
+  that embed only, every other navigation blocked by the pure
+  videoNavigationAllowed rule — see SECURITY.md. No other
+  WebView is to be added.
 - App-lock wiring: idle re-lock, lock on background, PIN attempt
   behaviour — built on the scaffolding, audited as its own change.
 - Log audit: no tokens, no lesson content, no PII in any log line.

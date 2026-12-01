@@ -58,6 +58,8 @@ fun LessonScreen(
     reduced: Boolean,
     onNavigateLesson: (track: String, course: String, lesson: String) -> Unit,
     onBack: () -> Unit,
+    onRequireSignIn: () -> Unit = {},
+    onOpenVideo: (net.sentinelsafeguard.academyapp.data.VideoInfo) -> Unit = {},
 ) {
     val lesson = vm.lesson
     LazyColumn(
@@ -70,6 +72,12 @@ fun LessonScreen(
         }
         when {
             vm.lessonLoading -> item { LoadingBlock() }
+            vm.lessonError == AcademyViewModel.SIGNIN_REQUIRED -> item {
+                // A gated lesson for a guest is a sign-in gate,
+                // not an error: state it as itself, with the
+                // way in.
+                SignInPromptCard(reduced, onRequireSignIn)
+            }
             vm.lessonError != null -> item {
                 ErrorLine(
                     if (vm.lessonError == AcademyViewModel.NETWORK_ERROR) {
@@ -79,7 +87,7 @@ fun LessonScreen(
             }
             lesson == null -> item { LoadingBlock() }
             else -> {
-                item { LessonBody(vm, lesson, reduced, onNavigateLesson) }
+                item { LessonBody(vm, lesson, reduced, onNavigateLesson, onRequireSignIn, onOpenVideo) }
             }
         }
     }
@@ -91,6 +99,8 @@ private fun LessonBody(
     lesson: LessonPayload,
     reduced: Boolean,
     onNavigateLesson: (String, String, String) -> Unit,
+    onRequireSignIn: () -> Unit = {},
+    onOpenVideo: (net.sentinelsafeguard.academyapp.data.VideoInfo) -> Unit = {},
 ) {
     Column {
         Text(
@@ -130,6 +140,12 @@ private fun LessonBody(
                 color = MaterialTheme.colorScheme.onBackground,
             )
         }
+        // Lesson video (2026-12-01): when the payload carries
+        // one, the card sits with the lesson it belongs to.
+        lesson.video?.let { video ->
+            Spacer(Modifier.height(14.dp))
+            VideoCard(video, reduced, onOpenVideo)
+        }
         Spacer(Modifier.height(10.dp))
         lesson.blocks.forEach { block -> BlockView(block) }
 
@@ -140,7 +156,7 @@ private fun LessonBody(
             SectionLabel(stringResource(R.string.lesson_practice_title))
             Spacer(Modifier.height(10.dp))
             lesson.practice.forEachIndexed { idx, q ->
-                PracticeQuestion(vm, idx, q.q, q.choices, reduced)
+                PracticeQuestion(vm, idx, q.q, q.choices, reduced, onRequireSignIn)
                 Spacer(Modifier.height(14.dp))
             }
         }
@@ -149,7 +165,7 @@ private fun LessonBody(
         Spacer(Modifier.height(10.dp))
         SectionLabel(stringResource(R.string.lesson_check_title))
         Spacer(Modifier.height(10.dp))
-        CheckQuestion(vm, lesson, reduced)
+        CheckQuestion(vm, lesson, reduced, onRequireSignIn)
 
         // Prev / next within the course (server-computed).
         Spacer(Modifier.height(24.dp))
@@ -277,9 +293,15 @@ private fun BlockView(block: Block) {
 }
 
 @Composable
-private fun CheckQuestion(vm: AcademyViewModel, lesson: LessonPayload, reduced: Boolean) {
+private fun CheckQuestion(
+    vm: AcademyViewModel,
+    lesson: LessonPayload,
+    reduced: Boolean,
+    onRequireSignIn: () -> Unit = {},
+) {
     var selected by remember(lesson.id) { mutableStateOf<Int?>(null) }
     var result by remember(lesson.id) { mutableStateOf<CheckResult?>(null) }
+    var needsSignIn by remember(lesson.id) { mutableStateOf(false) }
     var shakeTrigger by remember(lesson.id) { mutableStateOf(0) }
     // Feedback for the two silent paths (audit 2026-11-11): a
     // blank submit used to only shake, and a failed round trip
@@ -307,7 +329,7 @@ private fun CheckQuestion(vm: AcademyViewModel, lesson: LessonPayload, reduced: 
                 // the submit button already replaced by the tick
                 // — selection changed, nothing could be sent.
                 enabled = !completed,
-                onClick = { selected = i; result = null; blankNudge = false },
+                onClick = { selected = i; result = null; blankNudge = false; needsSignIn = false },
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
@@ -321,6 +343,14 @@ private fun CheckQuestion(vm: AcademyViewModel, lesson: LessonPayload, reduced: 
         }
         if (submitFailed) {
             ErrorLine(stringResource(R.string.error_network))
+            Spacer(Modifier.height(8.dp))
+        }
+        if (needsSignIn) {
+            // The server refused the guest submit (checks need
+            // an account): the answer is the sign-in prompt,
+            // rendered as itself — never as a wrong answer or
+            // a network failure.
+            SignInPromptCard(reduced, onRequireSignIn)
             Spacer(Modifier.height(8.dp))
         }
         if (completed) {
@@ -347,16 +377,20 @@ private fun CheckQuestion(vm: AcademyViewModel, lesson: LessonPayload, reduced: 
                         blankNudge = true
                         shakeTrigger++
                     } else {
-                        vm.submitCheck(null, s) { r ->
-                            if (r == null) {
-                                submitFailed = true
-                                shakeTrigger++
-                            } else {
-                                submitFailed = false
-                                result = r
-                                if (!r.correct) shakeTrigger++
-                            }
-                        }
+                        vm.submitCheck(
+                            null, s,
+                            onResult = { r ->
+                                if (r == null) {
+                                    submitFailed = true
+                                    shakeTrigger++
+                                } else {
+                                    submitFailed = false
+                                    result = r
+                                    if (!r.correct) shakeTrigger++
+                                }
+                            },
+                            onSignInRequired = { needsSignIn = true },
+                        )
                     }
                 },
             )
@@ -379,9 +413,11 @@ private fun PracticeQuestion(
     q: String,
     choices: List<String>,
     reduced: Boolean,
+    onRequireSignIn: () -> Unit = {},
 ) {
     var selected by remember(index, q) { mutableStateOf<Int?>(null) }
     var result by remember(index, q) { mutableStateOf<CheckResult?>(null) }
+    var needsSignIn by remember(index, q) { mutableStateOf(false) }
     // A failed grading round trip used to be invisible here
     // (audit 2026-11-11): the tap selected the row and nothing
     // else happened. It now says so under the question.
@@ -402,15 +438,24 @@ private fun PracticeQuestion(
                 onClick = {
                     selected = i
                     submitFailed = false
-                    vm.submitCheck(index, i) { r ->
-                        if (r == null) submitFailed = true else result = r
-                    }
+                    needsSignIn = false
+                    vm.submitCheck(
+                        index, i,
+                        onResult = { r ->
+                            if (r == null) submitFailed = true else result = r
+                        },
+                        onSignInRequired = { needsSignIn = true },
+                    )
                 },
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
         if (submitFailed && result == null) {
             ErrorLine(stringResource(R.string.error_network))
+            Spacer(Modifier.height(8.dp))
+        }
+        if (needsSignIn) {
+            SignInPromptCard(reduced, onRequireSignIn)
             Spacer(Modifier.height(8.dp))
         }
         result?.explain?.let { explain ->

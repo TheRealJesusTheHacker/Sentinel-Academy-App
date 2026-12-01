@@ -42,7 +42,7 @@ import net.sentinelsafeguard.academyapp.data.withSettings
 // the UI presents, not errors it hides.
 // ---------------------------------------------------------------------------
 
-enum class AppPhase { BOOT, LOCKED, AUTH, PENDING_CONFIRM, MAIN }
+enum class AppPhase { BOOT, LOCKED, AUTH, PENDING_CONFIRM, MAIN, PREVIEW }
 
 class AcademyViewModel(
     val store: AppStore,
@@ -138,6 +138,33 @@ class AcademyViewModel(
 
     fun unlock() {
         if (phase == AppPhase.LOCKED) phase = AppPhase.MAIN
+    }
+
+    /** True when a session token is stored (and not past its
+     *  fixed expiry — boot() has already taken the re-login path
+     *  for an expired one). The anonymous surfaces (preview,
+     *  first-lesson reads) key off this, never off `me`, which
+     *  loads asynchronously. */
+    fun isSignedIn(): Boolean = store.sessionToken() != null
+
+    /** Guest browsing (funnel workstream, 2026-12-01): from the
+     *  auth screen into the catalog/road with the anonymous
+     *  overlay — the first lesson of each course opens, every
+     *  other gated surface prompts sign-in instead of failing. */
+    fun enterPreview() {
+        if (phase == AppPhase.AUTH) {
+            phase = AppPhase.PREVIEW
+            if (catalog == null) loadCatalog()
+        }
+    }
+
+    /** Leave guest browsing back to the sign-in screen (the
+     *  preview's sign-in CTA and every "sign in to continue"
+     *  prompt land here). Any lesson left open is dropped so the
+     *  auth screen never sits on stale preview state. */
+    fun exitPreviewToAuth() {
+        lesson = null; lessonError = null
+        phase = AppPhase.AUTH
     }
 
     /** Re-lock on return from background (activity ON_STOP calls
@@ -410,8 +437,17 @@ class AcademyViewModel(
             when (val r = api.lesson(track, course, lessonSlug)) {
                 is ApiResult.Ok -> lesson = r.value
                 is ApiResult.Err -> {
-                    if (r.status == 401) return@launch expireSession()
-                    lessonError = r.serverMessage ?: NETWORK_ERROR
+                    if (r.status == 401 || r.status == 403) {
+                        if (isSignedIn()) return@launch expireSession()
+                        // Anonymous and not the course's first
+                        // lesson: the server's gate is the
+                        // sign-in gate, stated as itself — not
+                        // an expired session (there is none) and
+                        // not a network failure.
+                        lessonError = SIGNIN_REQUIRED
+                    } else {
+                        lessonError = r.serverMessage ?: NETWORK_ERROR
+                    }
                 }
             }
             lessonLoading = false
@@ -420,8 +456,17 @@ class AcademyViewModel(
 
     /** Grade via the server. onResult receives the CheckResult;
      *  a correct lesson check has already recorded completion
-     *  server-side — the app then refreshes /api/me. */
-    fun submitCheck(practiceIndex: Int?, answer: Int, onResult: (CheckResult?) -> Unit) {
+     *  server-side — the app then refreshes /api/me. An anonymous
+     *  submit is refused by the server (checks require an
+     *  account): onSignInRequired fires so the lesson renders
+     *  the sign-in prompt — the refusal is never dressed as a
+     *  network error or a wrong answer. */
+    fun submitCheck(
+        practiceIndex: Int?,
+        answer: Int,
+        onResult: (CheckResult?) -> Unit,
+        onSignInRequired: () -> Unit = {},
+    ) {
         val l = lesson ?: return onResult(null)
         vmScope.launch {
             when (val r = api.check(l.track, l.courseSlug, lSlugOf(l), answer, practiceIndex)) {
@@ -430,10 +475,54 @@ class AcademyViewModel(
                     onResult(r.value)
                 }
                 is ApiResult.Err -> {
-                    if (r.status == 401) expireSession()
-                    onResult(null)
+                    if (r.status == 401 || r.status == 403) {
+                        if (isSignedIn()) {
+                            expireSession()
+                            onResult(null)
+                        } else {
+                            onSignInRequired()
+                        }
+                    } else {
+                        onResult(null)
+                    }
                 }
             }
+        }
+    }
+
+    // ---------------- Labs (2026-12-01) ----------------
+
+    var labBusy by mutableStateOf(false)
+        private set
+
+    /** Record a lab completion from the learner's attestation.
+     *  Success applies ONLY on the server's confirmed done flag
+     *  (the API parse requires ok+done); the catalog then
+     *  refreshes so the road/lab surfaces render the server's
+     *  lab_done, not a local claim. Anonymous completion is
+     *  refused server-side and surfaces as the sign-in prompt. */
+    fun completeLab(track: String, course: String, onResult: (Boolean, String?) -> Unit) {
+        vmScope.launch {
+            labBusy = true
+            when (val r = api.labComplete(track, course)) {
+                is ApiResult.Ok -> {
+                    if (r.value) {
+                        refreshAll()
+                        onResult(true, null)
+                    } else {
+                        onResult(false, LAB_NOT_CONFIRMED)
+                    }
+                }
+                is ApiResult.Err -> {
+                    if (r.status == 401 || r.status == 403) {
+                        if (isSignedIn()) return@launch expireSession()
+                        onResult(false, SIGNIN_REQUIRED)
+                    } else {
+                        onResult(false, r.serverMessage ?: NETWORK_ERROR)
+                    }
+                }
+            }
+            labBusy = false
         }
     }
 
@@ -595,6 +684,8 @@ class AcademyViewModel(
         // Sentinel messages the UI maps to string resources; the
         // server's own words are preferred whenever it sent any.
         const val NETWORK_ERROR = "NETWORK_ERROR"
+        const val SIGNIN_REQUIRED = "SIGNIN_REQUIRED"
+        const val LAB_NOT_CONFIRMED = "LAB_NOT_CONFIRMED"
         const val PASSWORD_NOT_CONFIRMED = "PASSWORD_NOT_CONFIRMED"
         const val PASSWORD_SHORT = "PASSWORD_SHORT"
         const val PASSWORD_LONG = "PASSWORD_LONG"

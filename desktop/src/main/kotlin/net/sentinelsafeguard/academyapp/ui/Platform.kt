@@ -120,13 +120,31 @@ fun PlatformLifecycleEffects(vm: AcademyViewModel) {
     }
 }
 
+/** Desktop video (1.2.0): Compose Desktop carries no WebView
+ *  in this app's pinned graph and none is added — the pane is
+ *  an honest handoff: the video's title surface plus a button
+ *  that opens the watch page in the system browser. The locked
+ *  in-app player is the Android pane; nothing here pretends
+ *  playback happens inside the desktop window. */
+@Composable
+fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
+    val openUrl = rememberUrlOpener()
+    Column(modifier = modifier) {
+        PrimaryButton(
+            text = stringResource(R.string.video_open_external),
+            onClick = { openUrl("https://www.youtube.com/watch?v=$videoId") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
 @Composable
 fun rememberAcademyViewModel(): AcademyViewModel {
     val vm = remember {
         AcademyViewModel(
             store = DesktopStore(),
             catalogCacheDir = File(DesktopStore.configDir(), "catalog_cache"),
-            userAgent = "SentinelAcademyApp/1.0.0 (Desktop)",
+            userAgent = "SentinelAcademyApp/1.0.3 (Desktop)",
         )
     }
     DisposableEffect(vm) {
@@ -136,7 +154,7 @@ fun rememberAcademyViewModel(): AcademyViewModel {
 }
 
 @Composable
-fun appVersionName(): String = "1.0.0"
+fun appVersionName(): String = "1.0.3"
 
 @Composable
 fun rememberUrlOpener(): (String) -> Unit = remember {

@@ -128,25 +128,6 @@ fun AuthScreen(vm: AcademyViewModel, reduced: Boolean) {
         )
         Spacer(Modifier.height(20.dp))
 
-        if (vm.catalogFailed) {
-            // A-4 (hunt 2026-11-14): a failed catalog fetch used to
-            // be silent pre-auth — the flag was set but this screen
-            // never read it, so the sign-up track list quietly fell
-            // back to the hardcoded names with no explanation. Say
-            // plainly that the catalog could not be loaded, with
-            // the same network sentence the post-auth screens use
-            // for this exact flag; the fallback track choices
-            // below remain available.
-            SentinelCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.error_network),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-
         vm.authNotice?.let { notice ->
             SentinelCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -216,23 +197,13 @@ fun AuthScreen(vm: AcademyViewModel, reduced: Boolean) {
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 localError = null
-                // A-2 (hunt 2026-11-14): the login form used to fire
-                // a network login for empty/malformed input while
-                // sign-up validated locally. Login now gets the same
-                // local validation, with signup's rules and messages:
-                // the password policy check, and a filled, email-
-                // shaped address — an empty or malformed submit is
-                // answered here and never reaches the network.
-                val problem = signupPasswordProblem(password)
+                val problem = if (signingUp) signupPasswordProblem(password) else null
                 when {
                     problem == "short" -> { localError = passwordShort; shakeTrigger++ }
                     problem == "long" -> { localError = passwordLong; shakeTrigger++ }
                     // A shake alone doesn't say what is missing
                     // (audit 2026-11-11): name the fields.
                     signingUp && (displayName.isBlank() || email.isBlank()) -> {
-                        localError = fillFields; shakeTrigger++
-                    }
-                    !signingUp && !LOGIN_EMAIL_SHAPE.matches(email.trim()) -> {
                         localError = fillFields; shakeTrigger++
                     }
                     signingUp -> vm.signup(email, password, displayName, track, promo.ifBlank { null })
@@ -245,22 +216,19 @@ fun AuthScreen(vm: AcademyViewModel, reduced: Boolean) {
             text = stringResource(if (signingUp) R.string.auth_to_login else R.string.auth_to_signup),
             reduced = reduced,
             modifier = Modifier.fillMaxWidth(),
-            // A-3 (hunt 2026-11-14): switching modes cleared only
-            // the local error, so a stale SERVER error from the
-            // other form survived the toggle and greeted the user
-            // on a form they had not submitted yet. Clear both.
-            onClick = { signingUp = !signingUp; localError = null; vm.authError = null },
+            onClick = { signingUp = !signingUp; localError = null },
+        )
+        Spacer(Modifier.height(12.dp))
+        GhostButton(
+            text = stringResource(R.string.preview_browse),
+            reduced = reduced,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { vm.enterPreview() },
         )
     }
 }
 
 private val SIGNUP_TRACKS = setOf("best-practice", "expert")
-
-/** Minimal email shape for the login form's local validation
- *  (A-2): something @ something . something, no spaces. This is
- *  a pre-flight shape check only — the server remains the
- *  authority on whether the address belongs to an account. */
-private val LOGIN_EMAIL_SHAPE = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
 @Composable
 private fun TrackChoice(index: Int, name: String, selected: Boolean, reduced: Boolean, onClick: () -> Unit) {

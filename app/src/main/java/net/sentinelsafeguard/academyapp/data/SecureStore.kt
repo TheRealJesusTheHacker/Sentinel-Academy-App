@@ -119,7 +119,26 @@ class SecureStore(context: Context) : AppStore {
     }
 
     override fun clearPin() {
-        prefs.edit().remove(KEY_PIN_HASH).remove(KEY_PIN_SALT).apply()
+        // Removing the PIN also removes fingerprint unlock: the
+        // fingerprint is an unlock method FOR the PIN lock, and
+        // the PIN is its fallback — a fingerprint flag with no PIN
+        // behind it would resurrect silently if a PIN were set
+        // again later.
+        prefs.edit().remove(KEY_PIN_HASH).remove(KEY_PIN_SALT)
+            .remove(KEY_BIOMETRIC_ENABLED).apply()
+    }
+
+    // ---- Fingerprint unlock (1.1.4, estate biometric standard) ----
+    //
+    // A plain enabled flag in the same encrypted store. No
+    // fingerprint material ever reaches this app: Android's
+    // BiometricPrompt reports only success / failure, and the
+    // session token it gates is the one already held above.
+
+    fun biometricEnabled(): Boolean = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
+
+    fun setBiometricEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).apply()
     }
 
     /** Full wipe of the store — session, device id, and lock
@@ -140,6 +159,7 @@ class SecureStore(context: Context) : AppStore {
         const val FILE_NAME = "sentinel_academy_secure_store"
         private const val KEY_PIN_HASH = "pin_hash"
         private const val KEY_PIN_SALT = "pin_salt"
+        private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_TOKEN = "session_token"
         private const val KEY_TOKEN_EXPIRES = "session_expires_at"
         private const val KEY_DEVICE_ID = "device_id"

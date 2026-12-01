@@ -1,0 +1,435 @@
+package net.sentinelsafeguard.academyapp.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import net.sentinelsafeguard.academyapp.R
+import net.sentinelsafeguard.academyapp.data.Course
+import net.sentinelsafeguard.academyapp.data.ResumeItem
+import net.sentinelsafeguard.academyapp.data.VideoInfo
+import net.sentinelsafeguard.academyapp.data.labAllChecked
+import net.sentinelsafeguard.academyapp.ui.theme.SentinelContainer
+import net.sentinelsafeguard.academyapp.ui.theme.SentinelGreen
+import net.sentinelsafeguard.academyapp.ui.theme.SentinelMuted
+
+// ---------------------------------------------------------------------------
+// Improvement program (2026-12-01) surfaces: the course video
+// card + locked player, the hands-on lab, the home "Continue
+// learning" card, and the guest sign-in prompt.
+//
+// Honesty rules held throughout:
+// - A video card exists only when the server overlay names a
+//   video; playback is the platform pane (Android: the ONE
+//   locked WebView — see Platform.kt and SECURITY.md; desktop:
+//   an honest open-on-YouTube handoff).
+// - Lab checkboxes are local UI state only. Completion exists
+//   only when the server confirms it (lab_done on the catalog
+//   overlay, refreshed after the attestation POST).
+// - The resume card renders /api/me's `resume` verbatim and is
+//   simply absent when the field is missing or empty.
+// ---------------------------------------------------------------------------
+
+@Composable
+fun VideoCard(video: VideoInfo, reduced: Boolean, onWatch: (VideoInfo) -> Unit) {
+    SentinelCard(modifier = Modifier.fillMaxWidth()) {
+        SectionLabel(stringResource(R.string.video_section))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = video.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        if (video.series.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (video.episode > 0) {
+                    stringResource(R.string.video_episode, video.series, video.episode)
+                } else {
+                    video.series
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = SentinelMuted,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton(
+            text = stringResource(R.string.video_watch),
+            reduced = reduced,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onWatch(video) },
+        )
+    }
+}
+
+@Composable
+fun VideoPlayerScreen(video: VideoInfo, reduced: Boolean, onBack: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(20.dp),
+    ) {
+        GhostButton(stringResource(R.string.common_back), onClick = onBack, reduced = reduced)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = video.title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        if (video.series.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (video.episode > 0) {
+                    stringResource(R.string.video_episode, video.series, video.episode)
+                } else {
+                    video.series
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = SentinelMuted,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        VideoPlayerPane(
+            videoId = video.id,
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        )
+    }
+}
+
+/** The road's lab section for one course: title + honest meta,
+ *  the server's done state when the overlay carries it, and the
+ *  way into the lab screen. Renders nothing when the course has
+ *  no lab — absence is the truthful state, not an empty card. */
+@Composable
+fun LabRoadSection(
+    course: Course,
+    reduced: Boolean,
+    onOpenLab: () -> Unit,
+) {
+    val lab = course.lab ?: return
+    Spacer(Modifier.height(12.dp))
+    SentinelCard(modifier = Modifier.fillMaxWidth()) {
+        SectionLabel(stringResource(R.string.lab_section))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = lab.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.lab_meta, lab.minutes, lab.stepCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = SentinelMuted,
+        )
+        if (course.labDone == true) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DrawnTick(modifier = Modifier.size(18.dp), playKey = 1, reduced = reduced)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.lab_done_badge),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelGreen,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        GhostButton(
+            text = stringResource(R.string.lab_open),
+            reduced = reduced,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onOpenLab,
+        )
+    }
+}
+
+@Composable
+fun LabScreen(
+    vm: AcademyViewModel,
+    trackSlug: String,
+    courseSlug: String,
+    reduced: Boolean,
+    onBack: () -> Unit,
+    onRequireSignIn: () -> Unit,
+) {
+    val course = vm.catalog?.tracks?.firstOrNull { it.slug == trackSlug }
+        ?.courses?.firstOrNull { it.slug == courseSlug }
+    val lab = course?.lab
+    var checked by remember(trackSlug, courseSlug, lab?.id) { mutableStateOf<Set<Int>>(emptySet()) }
+    var localConfirmed by remember(trackSlug, courseSlug, lab?.id) { mutableStateOf(false) }
+    var failure by remember(trackSlug, courseSlug, lab?.id) { mutableStateOf<String?>(null) }
+    var attemptedEarly by remember(trackSlug, courseSlug, lab?.id) { mutableStateOf(false) }
+    val done = course?.labDone == true || localConfirmed
+    val notConfirmed = stringResource(R.string.lab_not_confirmed)
+    val network = stringResource(R.string.error_network)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+    ) {
+        item {
+            GhostButton(stringResource(R.string.common_back), onClick = onBack, reduced = reduced)
+            Spacer(Modifier.height(16.dp))
+        }
+        if (lab == null || course == null) {
+            item {
+                if (vm.catalogFailed) {
+                    ErrorLine(stringResource(R.string.error_network))
+                } else {
+                    LoadingBlock()
+                }
+            }
+            return@LazyColumn
+        }
+        item {
+            SectionLabel(stringResource(R.string.lab_section))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = lab.title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.lab_meta, lab.minutes, lab.stepCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = SentinelMuted,
+            )
+            if (lab.intro.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = lab.intro,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            SectionLabel(stringResource(R.string.lab_steps_title))
+            Spacer(Modifier.height(10.dp))
+        }
+        lab.steps.forEachIndexed { idx, step ->
+            item {
+                val isChecked = idx in checked
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !done) {
+                            checked = if (isChecked) checked - idx else checked + idx
+                            attemptedEarly = false
+                        }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (isChecked || done) SentinelGreen else SentinelContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isChecked || done) {
+                            DrawnTick(modifier = Modifier.size(15.dp), playKey = 1, reduced = reduced)
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = step.t,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        if (step.verify.isNotBlank()) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = stringResource(R.string.lab_verify, step.verify),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SentinelMuted,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+        item {
+            Spacer(Modifier.height(14.dp))
+            if (done) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DrawnTick(modifier = Modifier.size(22.dp), playKey = 1, reduced = reduced)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.lab_completed),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SentinelGreen,
+                    )
+                }
+            } else if (!vm.isSignedIn()) {
+                Text(
+                    text = stringResource(R.string.lab_signin_required),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelMuted,
+                )
+                Spacer(Modifier.height(10.dp))
+                PrimaryButton(
+                    text = stringResource(R.string.preview_signin),
+                    reduced = reduced,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onRequireSignIn,
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.lab_attest_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                )
+                Spacer(Modifier.height(10.dp))
+                if (attemptedEarly && !labAllChecked(checked.size, lab.stepCount)) {
+                    ErrorLine(stringResource(R.string.lab_all_steps_first))
+                    Spacer(Modifier.height(8.dp))
+                }
+                failure?.let {
+                    ErrorLine(it)
+                    Spacer(Modifier.height(8.dp))
+                }
+                PrimaryButton(
+                    text = stringResource(R.string.lab_attest),
+                    busy = vm.labBusy,
+                    reduced = reduced,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (!labAllChecked(checked.size, lab.stepCount)) {
+                            attemptedEarly = true
+                        } else {
+                            failure = null
+                            vm.completeLab(trackSlug, courseSlug) { ok, msg ->
+                                if (ok) {
+                                    localConfirmed = true
+                                } else {
+                                    failure = when (msg) {
+                                        AcademyViewModel.LAB_NOT_CONFIRMED -> notConfirmed
+                                        AcademyViewModel.SIGNIN_REQUIRED -> {
+                                            onRequireSignIn(); null
+                                        }
+                                        AcademyViewModel.NETWORK_ERROR -> network
+                                        null -> network
+                                        else -> msg
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+/** Home's "Continue learning" card: one row per /api/me resume
+ *  entry, deep-linking through the callback into the existing
+ *  road/lesson/exam navigation. Absent entirely when the server
+ *  sent no resume entries — a missing field must never break
+ *  Home or render an empty promise. */
+@Composable
+fun ContinueLearningCard(
+    vm: AcademyViewModel,
+    reduced: Boolean,
+    onResume: (ResumeItem) -> Unit,
+) {
+    val resume = vm.me?.resume ?: emptyList()
+    if (resume.isEmpty()) return
+    SentinelCard(modifier = Modifier.fillMaxWidth()) {
+        SectionLabel(stringResource(R.string.home_continue_title))
+        Spacer(Modifier.height(10.dp))
+        resume.forEachIndexed { idx, item ->
+            if (idx > 0) Spacer(Modifier.height(10.dp))
+            val trackName = vm.catalog?.tracks?.firstOrNull { it.slug == item.track }?.name
+            Column {
+                Text(
+                    text = stringResource(
+                        when (item.kind) {
+                            "quiz" -> R.string.resume_kind_quiz
+                            "final" -> R.string.resume_kind_final
+                            else -> R.string.resume_kind_lesson
+                        },
+                    ).uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = SentinelGreen,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = item.title.ifBlank { item.course },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                if (!trackName.isNullOrBlank()) {
+                    Text(
+                        text = trackName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SentinelMuted,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                GhostButton(
+                    text = stringResource(R.string.home_continue_cta),
+                    reduced = reduced,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onResume(item) },
+                )
+            }
+        }
+    }
+}
+
+/** The guest sign-in prompt: shown where a signed-out learner
+ *  meets a gated action (preview check submit, gated lesson).
+ *  It states the gate as itself and offers the way in — never
+ *  an error costume. */
+@Composable
+fun SignInPromptCard(reduced: Boolean, onSignIn: () -> Unit) {
+    SentinelCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.lesson_signin_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.lesson_signin_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelMuted,
+        )
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton(
+            text = stringResource(R.string.preview_signin),
+            reduced = reduced,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onSignIn,
+        )
+    }
+}

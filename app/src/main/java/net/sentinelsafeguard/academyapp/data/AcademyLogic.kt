@@ -261,6 +261,141 @@ fun catalogUseStored(status: Int, hasStored: Boolean): Boolean =
     hasStored && (status == 304 || status == 0)
 
 // ---------------------------------------------------------------------------
+// Improvement program (2026-12-01): videos, labs, resume,
+// anonymous first-lesson preview.
+//
+// The pure halves of the four workstreams, pinned by
+// ImprovementLogicTest. Parsing runs on Map shapes (the same
+// idiom as accountSettingsFromMap) so the wire rules are proven
+// in the JVM harness; AcademyApi converts JSONObject trees to
+// these maps. Every parser is TOLERANT by design: the contract
+// fields are additive, so an absent or malformed optional field
+// degrades to "no video / no lab / no resume entry" — never a
+// crash, never a phantom feature.
+// ---------------------------------------------------------------------------
+
+/** YouTube video ids are [A-Za-z0-9_-]{11} in practice; the app
+ *  accepts the conservative 6..20 window and nothing else, so a
+ *  malformed overlay value can never become part of a URL. */
+private val YOUTUBE_ID_RE = Regex("^[A-Za-z0-9_-]{6,20}$")
+
+fun youtubeIdWellFormed(id: String): Boolean = YOUTUBE_ID_RE.matches(id)
+
+/** The ONLY playback URL the app builds: the privacy-enhanced
+ *  embed host, the validated id, no query, no parameters. Null
+ *  for a malformed id — the card then offers no playback at all
+ *  rather than a guess. */
+fun youtubeEmbedUrl(videoId: String): String? =
+    if (youtubeIdWellFormed(videoId)) {
+        "https://www.youtube-nocookie.com/embed/$videoId"
+    } else {
+        null
+    }
+
+/** The locked player's navigation law, as a pure rule so the
+ *  WebViewClient and the tests share one definition: a
+ *  navigation is allowed ONLY to the exact embed URL shape —
+ *  https, host www.youtube-nocookie.com, path /embed/<valid id>.
+ *  Everything else (watch pages, youtu.be, other hosts, http,
+ *  subpaths, query smuggling onto another path) is blocked. */
+fun videoNavigationAllowed(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+    if (uri.scheme != "https") return false
+    if (uri.host != "www.youtube-nocookie.com") return false
+    val path = uri.path ?: return false
+    if (!path.startsWith("/embed/")) return false
+    return youtubeIdWellFormed(path.removePrefix("/embed/"))
+}
+
+/** Catalog/lesson `video` object -> the model. Requires a
+ *  well-formed id and a title; series/episode default honestly
+ *  (empty series, episode 0 = "no episode number shown"). */
+fun videoFromMap(m: Map<String, Any?>?): VideoInfo? {
+    if (m == null) return null
+    val id = m["id"] as? String ?: return null
+    if (!youtubeIdWellFormed(id)) return null
+    val title = (m["title"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+    return VideoInfo(
+        id = id,
+        title = title,
+        series = m["series"] as? String ?: "",
+        episode = (m["episode"] as? Number)?.toInt() ?: 0,
+        lesson = (m["lesson"] as? String)?.takeIf { it.isNotBlank() },
+    )
+}
+
+/** Catalog `lab` object -> the model. Requires an id, a title
+ *  and at least one step with an instruction; a step's verify
+ *  line defaults to empty (rendered as no check line, never an
+ *  invented one). step_count comes from the payload when the
+ *  server states it, else it is the steps' own count. */
+fun labFromMap(m: Map<String, Any?>?): LabInfo? {
+    if (m == null) return null
+    val id = (m["id"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+    val title = (m["title"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+    val rawSteps = m["steps"] as? List<*> ?: return null
+    val steps = rawSteps.mapNotNull { s ->
+        val sm = s as? Map<*, *> ?: return@mapNotNull null
+        val t = (sm["t"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        LabStep(t = t, verify = sm["verify"] as? String ?: "")
+    }
+    if (steps.isEmpty()) return null
+    return LabInfo(
+        id = id,
+        title = title,
+        intro = m["intro"] as? String ?: "",
+        minutes = (m["minutes"] as? Number)?.toInt() ?: 0,
+        steps = steps,
+        stepCount = (m["step_count"] as? Number)?.toInt() ?: steps.size,
+    )
+}
+
+/** The lab completion payload (POST /api/app/lab): exactly the
+ *  two keys the twin grades — the server records WHO completed
+ *  WHAT from the bearer token + this body; there is no score,
+ *  no step list, nothing else for the client to claim. */
+fun labCompletionPayload(track: String, course: String): Map<String, String> = mapOf(
+    "track" to track,
+    "course" to course,
+)
+
+/** The attestation gate: completion may be offered only when
+ *  EVERY step is checked. Local checks are UI state only — this
+ *  rule merely decides when the honest attestation button arms;
+ *  completion itself exists only when the server confirms it. */
+fun labAllChecked(checkedCount: Int, stepCount: Int): Boolean =
+    stepCount > 0 && checkedCount >= stepCount
+
+/** One /api/me `resume` entry -> the model. Requires track +
+ *  course (a resume tap must land somewhere real); lesson and
+ *  title default empty, kind defaults to "lesson". */
+fun resumeFromMap(m: Map<String, Any?>?): ResumeItem? {
+    if (m == null) return null
+    val track = (m["track"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+    val course = (m["course"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+    return ResumeItem(
+        track = track,
+        course = course,
+        lesson = (m["lesson"] as? String)?.takeIf { it.isNotBlank() },
+        title = m["title"] as? String ?: "",
+        kind = (m["kind"] as? String)?.takeIf { it.isNotBlank() } ?: "lesson",
+    )
+}
+
+/** Preview gate (funnel workstream): signed-out, the FIRST
+ *  lesson of a course (in the road's own order) is open and
+ *  every other lesson keeps the sign-in gate. Signed-in, the
+ *  server's course state decides exactly as before — this rule
+ *  adds the anonymous path, it never widens the signed-in one. */
+fun lessonEnterablePreview(
+    signedIn: Boolean,
+    courseState: String?,
+    isFirstLessonOfCourse: Boolean,
+): Boolean =
+    if (signedIn) courseEnterable(courseState) else isFirstLessonOfCourse
+
+// ---------------------------------------------------------------------------
 // Certificate-celebration confetti — the pure physics half.
 //
 // Owner ruling 2026-11-08 (estate-wide): confetti is permitted

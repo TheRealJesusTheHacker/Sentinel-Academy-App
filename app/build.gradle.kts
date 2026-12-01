@@ -71,8 +71,29 @@ android {
         // identically to never-issued. access:"free" is display
         // data only — NO commerce surface exists in this build;
         // the paywall is a later phase by the owner's sequencing.
-        versionCode = 5
-        versionName = "1.1.3"
+        // 1.1.4 (2026-11-20, owner order): fingerprint unlock to
+        // the estate's automatic biometric sign-in standard. When
+        // the user turns it on in Settings (a PIN must be set
+        // first — the PIN is the fallback), the system prompt
+        // appears AUTOMATICALLY on the lock screen, on cold start
+        // and on every re-lock; there is no fingerprint button.
+        // Dismissing the prompt leaves the PIN entry fully
+        // usable. Android-only: the decision rules are pure
+        // (data/BiometricLogic.kt), the prompt + switch live in
+        // the Android Platform.kt seam, the enabled flag lives in
+        // SecureStore, and removing the PIN removes the flag with
+        // it. The desktop edition's sign-in flow is untouched
+        // (no shared source changes; its lock stays PIN-only).
+        // 1.2.0 (2026-12-01, Academy Improvement Program):
+        // course + lesson videos (the one locked youtube-nocookie
+        // WebView — see ui/Platform.kt and SECURITY.md for the
+        // recorded exception), hands-on labs with server-confirmed
+        // completion, the /api/me resume "Continue learning" card,
+        // and guest browsing with the server-gated first-lesson
+        // preview. All four ride the shared API the web ships on
+        // (mirror rule); every new field is additive-tolerant.
+        versionCode = 7
+        versionName = "1.2.0"
     }
 
     signingConfigs {
@@ -201,6 +222,14 @@ dependencies {
     // On-device security: Keystore-backed encrypted storage for the
     // app-lock scaffolding (phase 2 wires the lock itself).
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+
+    // Fingerprint unlock (1.1.4): androidx.biometric at the
+    // family's pinned 1.1.0 — the same version the Mail App ships
+    // and the version already pinned in
+    // gradle/verification-metadata.xml. Used ONLY for the
+    // automatic lock-screen prompt and the Settings enable
+    // confirmation; no fingerprint material ever reaches the app.
+    implementation("androidx.biometric:biometric:1.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

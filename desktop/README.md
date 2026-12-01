@@ -1,4 +1,4 @@
-# Sentinel Academy Desktop (1.0.0)
+# Sentinel Academy Desktop (1.0.3)
 
 The Compose Multiplatform desktop edition of Sentinel Academy —
 same production Academy API, same session-token model, same
