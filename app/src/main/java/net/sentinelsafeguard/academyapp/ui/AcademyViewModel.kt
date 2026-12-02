@@ -22,6 +22,7 @@ import net.sentinelsafeguard.academyapp.data.ScoreResult
 import net.sentinelsafeguard.academyapp.data.AppStore
 import net.sentinelsafeguard.academyapp.data.Streaks
 import net.sentinelsafeguard.academyapp.data.VerifyResult
+import net.sentinelsafeguard.academyapp.data.relockRequired
 import net.sentinelsafeguard.academyapp.data.sessionExpired
 import net.sentinelsafeguard.academyapp.data.withSettings
 
@@ -167,13 +168,32 @@ class AcademyViewModel(
         phase = AppPhase.AUTH
     }
 
+    /** When the app last went to the background (wall clock,
+     *  in-memory only — 1.3.0 warm-return grace). Set by
+     *  [noteBackgrounded], consumed by [relockIfArmed]. Never
+     *  persisted: a process death forgets it, and a cold start
+     *  locks exactly as before. */
+    private var backgroundedAtMs: Long? = null
+
     /** Re-lock on return from background (activity ON_STOP calls
      *  this): only when a PIN exists AND a session is stored —
-     *  the lock protects the session, nothing else. */
+     *  the lock protects the session, nothing else. Since 1.3.0
+     *  a warm return inside the grace window (see
+     *  [relockRequired]) skips the unlock demand; a live exam
+     *  paper is excepted and re-locks immediately, as before. */
     fun relockIfArmed() {
-        if (phase == AppPhase.MAIN && store.hasPin() && store.sessionToken() != null) {
-            phase = AppPhase.LOCKED
+        if (phase != AppPhase.MAIN || !store.hasPin() || store.sessionToken() == null) {
+            backgroundedAtMs = null
+            return
         }
+        val examActive = paper != null && scoreResult == null
+        val required = relockRequired(
+            backgroundedAtMs,
+            System.currentTimeMillis(),
+            examActive,
+        )
+        backgroundedAtMs = null
+        if (required) phase = AppPhase.LOCKED
     }
 
     private fun loadCatalog() {
@@ -585,8 +605,12 @@ class AcademyViewModel(
     /** The honest blurs count: every time the app leaves the
      *  foreground during a live paper, the count rises by one and
      *  is submitted as-is (contract §4.4 — the app sends it
-     *  honestly; the server decides what it means). */
+     *  honestly; the server decides what it means). Also stamps
+     *  the warm-return grace clock (1.3.0): the stamp is taken
+     *  on EVERY backgrounding, paper or not — it is the grace
+     *  rule, not this stamp, that excepts live papers. */
     fun noteBackgrounded() {
+        backgroundedAtMs = System.currentTimeMillis()
         if (paper != null && scoreResult == null) examBlurs += 1
     }
 

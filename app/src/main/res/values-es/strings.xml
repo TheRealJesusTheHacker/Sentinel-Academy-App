@@ -103,6 +103,9 @@
     <string name="video_watch">Ver el video</string>
     <string name="video_episode">%1$s · Episodio %2$d</string>
     <string name="video_open_external">Abrir en YouTube</string>
+    <string name="video_open_stream">Reproducir el video</string>
+    <string name="video_youtube_only">Este episodio se ve en YouTube: usa el botón de abajo.</string>
+    <string name="video_playback_error">Este video no se pudo reproducir aquí. Puedes abrirlo en YouTube abajo.</string>
     <string name="lab_section">LABORATORIO PRÁCTICO</string>
     <string name="lab_meta">%1$d min · %2$d pasos</string>
     <string name="lab_open">Abrir el laboratorio</string>

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -80,74 +82,47 @@ fun stringResource(id: Int, vararg formatArgs: Any): String =
 fun painterResource(id: Int): Painter = AndroidPainterResource(id)
 
 // ---------------------------------------------------------------------------
-// Video playback (1.2.0) — THE app's one WebView, and the recorded
-// exception to the family's zero-WebView law (justification in
-// PROGRAM-RECORD.md's 1.2.0 section and SECURITY.md).
+// Video playback (1.3.0) — the NATIVE player, and the end of
+// the WebView exception.
 //
-// The law existed so no remote page could ever run inside the
-// app. This pane is built so that remains true in substance:
-// - The ONLY remote URL the pane can ever reach is the exact
-//   embed URL inside the wrapper: built by youtubeEmbedUrl()
-//   from a server-supplied video id validated against
-//   ^[A-Za-z0-9_-]{6,20}$ — https://www.youtube-nocookie.com/
-//   embed/<id>, no parameters, no other input reaches the pane.
-// - 1.2.1 (Error 153 fix): the pane no longer loadUrl()s the
-//   embed directly. A bare top-level load carries no HTTP
-//   Referer, and YouTube's player answers that with Error 153
-//   ("player configuration error"). Instead the pane loads the
-//   minimal local wrapper from youtubeEmbedHtml() — one iframe
-//   pointing at the embed URL, referrerpolicy set — via
-//   loadDataWithBaseURL with baseUrl VIDEO_WRAPPER_BASE_URL
-//   (the Academy origin). The wrapper document IS the embedding
-//   page, so the iframe's request carries that origin as its
-//   Referer and the player accepts it. The base URL is an
-//   origin ASSIGNMENT for the data document, not a fetch: the
-//   wrapper contains no reference to it and the pane never
-//   navigates to the Academy site.
-// - JavaScript is on FOR THE EMBED ONLY (the nocookie player
-//   cannot run without it); file access, content access and
-//   mixed content are all OFF.
-// - 1.2.2 (black-pane fix): DOM storage and cookies are ON
-//   for this pane — first-party AND third-party. The 1.2.1
-//   posture (DOM storage off; the WebView default cookie
-//   policy, which refuses third-party cookies) left the
-//   player unable to initialize: on the owner's phone the
-//   pane rendered its black box under the video title and
-//   nothing ever played, where 1.2.0's top-level load at
-//   least reached YouTube's own error page. The player is a
-//   third-party iframe by construction, so third-party
-//   cookies and DOM storage are what it needs to start.
-//   What confines that grant is the navigation law below:
-//   this WebView can only ever load the one embed origin,
-//   so any cookie or storage it holds exists only inside
-//   this WebView and only for YouTube's embed. No app
-//   credential can leak into it — the Academy session never
-//   enters this WebView (the API client is a separate
-//   HttpURLConnection stack with its own cookie handling,
-//   and nothing app-side is ever loaded here). A plain
-//   WebChromeClient is attached because the player's chrome
-//   (fullscreen, JS dialogs) expects one to exist.
-// - The WebViewClient applies the pure videoNavigationAllowed()
-//   rule to EVERY navigation: anything that is not the exact
-//   embed URL shape is refused (returns true = handled/blocked),
-//   so links inside the player cannot take the pane anywhere.
-//   The rule is unchanged by the wrapper: the data load is not
-//   a navigation, and the iframe's embed URL already passes it.
-// - No other screen, component or code path creates a WebView;
-//   the pre-1.2.0 sweeps now pin exactly this one occurrence.
-// The desktop twin has no WebView at all: it hands off to the
-// system browser (its Platform.kt), so the exception is
-// Android-only by construction.
+// History, honestly: 1.2.0 played course videos in the app's
+// one locked WebView (a YouTube nocookie embed — the recorded
+// exception to the family's zero-WebView law). 1.2.1's wrapper
+// fix for Error 153 rendered a dead black pane on the owner's
+// phone; 1.2.2 widened that pane's cookies/DOM storage and
+// still never earned a confirmed play. The owner's directive
+// closed the experiment: video plays inside the app WITHOUT
+// YouTube. The WebView is deleted outright — zero WebViews
+// again, the law fully restored (SECURITY.md) — and this pane
+// is a Media3 ExoPlayer over FIRST-PARTY streams.
+//
+// The trust shape:
+// - The only URLs the player can be handed come from
+//   playbackSources(video): the overlay's `stream` (HLS) then
+//   `stream_mp4` (progressive) — and videoFromMap kept them
+//   only if they are https on exactly sentinelsafeguard.net
+//   (streamUrlAllowed, unit-tested). No other input reaches
+//   the player; there is no navigation surface to police
+//   because there is no browser.
+// - Source order is HLS -> MP4, one fallback: a player error
+//   on the current source advances to the next; when no
+//   source remains, the pane shows an honest error line and
+//   the shared screen's "Open on YouTube" button (the only
+//   YouTube left in the app — an external handoff) is the
+//   way out. A video with NO stream at all renders a plain
+//   notice in the pane pointing at that same button. Never
+//   a dead black box again.
+// - The poster (poster.jpg beside the stream files) covers
+//   the surface until the first frame renders.
+// - The player is released when the pane leaves composition
+//   and paused when the app backgrounds.
+// The desktop twin has no native player: its pane hands the
+// MP4 (or YouTube, when there is no stream) to the system
+// player/browser (its Platform.kt).
 // ---------------------------------------------------------------------------
 
 @Composable
-fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
-    val embedHtml = net.sentinelsafeguard.academyapp.data.youtubeEmbedHtml(videoId)
-    if (embedHtml == null) {
-        // A malformed id offers no playback rather than a guess.
-        Box(modifier = modifier.background(SentinelContainer))
-        return
-    }
+fun VideoPlayerPane(video: net.sentinelsafeguard.academyapp.data.VideoInfo, modifier: Modifier = Modifier) {
     // The pane is a 16:9 box by construction (layout fit,
     // 1.2.1): full width, height derived from the ratio —
     // never a fixed height and never unbounded, whatever the
@@ -156,73 +131,139 @@ fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
     val paneModifier = modifier
         .fillMaxWidth()
         .aspectRatio(16f / 9f)
-    // One wrapper load for [id], shared by factory and update:
-    // the view's tag remembers which video it already shows, so
-    // recomposition never reloads the player mid-watch (the
-    // pre-1.2.1 code compared view.url to the embed URL; a data
-    // document's url is its base, so the tag is the honest
-    // witness now).
-    fun android.webkit.WebView.loadWrapper(id: String, html: String) {
-        tag = id
-        loadDataWithBaseURL(
-            net.sentinelsafeguard.academyapp.data.VIDEO_WRAPPER_BASE_URL,
-            html,
-            "text/html",
-            "utf-8",
-            null,
-        )
+    val sources = remember(video) {
+        net.sentinelsafeguard.academyapp.data.playbackSources(video)
     }
-    androidx.compose.ui.viewinterop.AndroidView(
-        modifier = paneModifier,
-        factory = { context ->
-            android.webkit.WebView(context).apply {
-                // 1.2.2: the iframed player cannot initialize
-                // without cookies — third-party included, the
-                // player IS a third-party iframe — and DOM
-                // storage. Set before any load; confined to
-                // this WebView by the navigation law (see the
-                // law comment above).
-                val cookieManager = android.webkit.CookieManager.getInstance()
-                cookieManager.setAcceptCookie(true)
-                cookieManager.setAcceptThirdPartyCookies(this, true)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.setSupportZoom(false)
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.mixedContentMode =
-                    android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                // Plain chrome client (1.2.2): the player
-                // expects one for fullscreen and JS dialogs;
-                // no overrides — nothing is widened by it.
-                webChromeClient = android.webkit.WebChromeClient()
-                webViewClient = object : android.webkit.WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: android.webkit.WebView?,
-                        request: android.webkit.WebResourceRequest?,
-                    ): Boolean =
-                        !net.sentinelsafeguard.academyapp.data.videoNavigationAllowed(
-                            request?.url?.toString(),
-                        )
-
-                    @Deprecated("legacy overload, same rule")
-                    override fun shouldOverrideUrlLoading(
-                        view: android.webkit.WebView?,
-                        url: String?,
-                    ): Boolean =
-                        !net.sentinelsafeguard.academyapp.data.videoNavigationAllowed(url)
+    if (sources.isEmpty()) {
+        // No first-party stream: nothing native to play. The
+        // pane is an honest notice, not a black box — the
+        // shared screen's "Open on YouTube" button under it
+        // is the affordance.
+        Box(
+            modifier = paneModifier.background(SentinelContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.video_youtube_only),
+                style = MaterialTheme.typography.bodyMedium,
+                color = SentinelMuted,
+                modifier = Modifier.padding(20.dp),
+            )
+        }
+        return
+    }
+    var attempt by remember(video) { mutableStateOf(0) }
+    var exhausted by remember(video) { mutableStateOf(false) }
+    if (exhausted) {
+        // Every source failed: say so, in the pane, and let
+        // the YouTube button below be the way out.
+        Box(
+            modifier = paneModifier.background(SentinelContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.video_playback_error),
+                style = MaterialTheme.typography.bodyMedium,
+                color = SentinelMuted,
+                modifier = Modifier.padding(20.dp),
+            )
+        }
+        return
+    }
+    val context = LocalContext.current
+    val sourceUrl = sources[attempt]
+    var firstFrame by remember(video, attempt) { mutableStateOf(false) }
+    val player = remember(video, attempt) {
+        androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
+            setMediaItem(androidx.media3.common.MediaItem.fromUri(sourceUrl))
+            addListener(object : androidx.media3.common.Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    // One fallback step per error: HLS -> MP4.
+                    // Past the last source the pane gives up
+                    // honestly (the error surface above).
+                    if (attempt < sources.lastIndex) {
+                        attempt += 1
+                    } else {
+                        exhausted = true
+                    }
                 }
-                loadWrapper(videoId, embedHtml)
-            }
-        },
-        update = { view ->
-            if (view.tag != videoId) view.loadWrapper(videoId, embedHtml)
-        },
-        onRelease = { view ->
-            view.stopLoading()
-            view.destroy()
-        },
+
+                override fun onRenderedFirstFrame() {
+                    firstFrame = true
+                }
+            })
+            prepare()
+            playWhenReady = true
+        }
+    }
+    // The player dies with the pane: leaving the screen (or
+    // advancing to the fallback source, which remembers a
+    // fresh player) releases it — no audio, no decoder, no
+    // network left running behind the learner's back.
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+    // Pause on background: the app going to the background
+    // stops playback; the learner resumes deliberately.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) player.pause()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    Box(modifier = paneModifier.background(androidx.compose.ui.graphics.Color.Black)) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                androidx.media3.ui.PlayerView(ctx).apply {
+                    useController = true
+                    this.player = player
+                }
+            },
+            update = { view ->
+                if (view.player !== player) view.player = player
+            },
+        )
+        if (!firstFrame) {
+            VideoPoster(
+                url = net.sentinelsafeguard.academyapp.data.posterUrlFor(video),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** The stream's poster (poster.jpg beside the stream files),
+ *  fetched once and shown until the player's first frame.
+ *  Display-only: any failure simply leaves the player's own
+ *  surface — a poster is a nicety, never an error path. */
+@Composable
+private fun VideoPoster(url: String?, modifier: Modifier = Modifier) {
+    if (url == null) return
+    var bitmap by remember(url) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
+    LaunchedEffect(url) {
+        bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val conn = java.net.URL(url).openConnection()
+                    as java.net.HttpURLConnection
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 10_000
+                conn.inputStream.use {
+                    android.graphics.BitmapFactory.decodeStream(it)
+                }
+            }.getOrNull()
+        }
+    }
+    val bmp = bitmap ?: return
+    androidx.compose.foundation.Image(
+        bitmap = bmp.asImageBitmap(),
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = modifier,
     )
 }
 
@@ -258,8 +299,9 @@ fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
 }
 
 /** Lifecycle law: ON_STOP during a live exam paper increments the
- *  honest backgrounding count; return from background with the
- *  lock armed re-locks. */
+ *  honest backgrounding count; return from background runs the
+ *  lock rule (AcademyViewModel.relockIfArmed — since 1.3.0 with
+ *  the warm-return grace, live papers excepted). */
 @Composable
 fun PlatformLifecycleEffects(vm: AcademyViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current

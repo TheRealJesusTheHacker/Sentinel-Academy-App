@@ -39,77 +39,70 @@
   only with the owner's custodied key, and the release workflow
   asserts the signing certificate's fingerprint before publishing.
 
-## The one WebView (1.2.0, recorded exception)
+## Zero WebViews — the law, fully restored (1.3.0)
 
-The family rule was zero WebView: no remote page runs inside
-the app. Course videos (owner's improvement program,
-2026-12-01) are YouTube embeds, and YouTube offers no native
-player that is not either a WebView or a Google SDK (a new
-third-party dependency, which the pinned graph forbids). The
-chosen shape keeps the rule's substance:
+The family rule is zero WebView: no remote page runs inside
+the app. It held without exception until 1.2.0, when course
+videos shipped as a YouTube embed in one locked WebView (the
+recorded exception of that release). The exception failed in
+practice — 1.2.1's wrapper rendered a dead black pane on the
+owner's phone and 1.2.2's widening never earned a confirmed
+play — and the owner's directive closed it: **video plays
+inside the app without YouTube**. In 1.3.0 the WebView is
+deleted outright; the source sweep now pins **zero** WebView
+occurrences, and any WebView at all is a new security
+decision, not an edit.
 
-- Exactly one WebView exists, in `ui/Platform.kt`
-  (`VideoPlayerPane`, Android only; the desktop edition hands
-  off to the system browser and has no WebView).
-- It can reach exactly one remote URL shape, built in code
-  from a server-supplied video id validated against
-  `^[A-Za-z0-9_-]{6,20}$`:
-  `https://www.youtube-nocookie.com/embed/<id>` — no other
-  input can reach the pane.
-- Since 1.2.1 the embed loads through a minimal local HTML
-  wrapper (`youtubeEmbedHtml`, a pure function): a single
-  `<iframe>` pointing at that same embed URL, loaded via
-  `loadDataWithBaseURL` with base
-  `https://academy.sentinelsafeguard.net/`. This fixes
-  YouTube Error 153: a bare top-level `loadUrl` of the embed
-  carries no HTTP Referer and YouTube's player refuses it as
-  a configuration error; the wrapper is the embedding page,
-  so the iframe's request carries the Academy origin as its
-  Referer (`referrerpolicy="strict-origin-when-cross-origin"`).
-  The base URL is an origin assignment for the data document,
-  never a fetch — the wrapper contains no reference to it,
-  and the navigation rule below was deliberately NOT widened
-  to allow it: the pane still cannot navigate to the Academy
-  site or anywhere else.
-- JavaScript is enabled for that embed only (the player cannot
-  run without it). File access, content access and mixed
-  content are off; zoom is off.
-- Since 1.2.2, DOM storage and cookies are ON inside this
-  pane — first-party and third-party. This is a deliberate,
-  recorded widening, made because the stricter posture was
-  proven broken on the owner's device: with DOM storage off
-  and the WebView default cookie policy (which refuses
-  third-party cookies), the iframed player never initialized
-  — the pane showed a black box and nothing played, where
-  the pre-wrapper top-level load at least reached YouTube's
-  own error page. The player is a third-party iframe by
-  construction; third-party cookies and DOM storage are what
-  it needs to start. The confinement is the navigation rule
-  below, unchanged: the pane can only ever load the one
-  embed origin, so the cookies and storage it holds exist
-  only inside this WebView and only for YouTube's embed.
-  A plain `WebChromeClient` is attached (the player's chrome
-  expects one); it overrides nothing.
-- Every navigation is judged by the pure
-  `videoNavigationAllowed` rule (unit-tested): anything that
-  is not the exact embed URL shape is blocked, so the pane
-  cannot be taken to another page, host, or scheme.
-- No credentials of the app's are shared with the pane: the
-  cookies it holds are YouTube's own, set by the embed inside
-  the pane. The Academy session token never enters it (the
-  API client is a separate HttpURLConnection stack with its
-  own cookie handling). The pane is created fresh for
-  playback and destroyed on release.
+What replaced it:
 
-- The player screen's "Open on YouTube" button (1.2.2, both
-  surfaces) is the one deliberate exit from the pane: it hands
+- The Android pane (`VideoPlayerPane`, `ui/Platform.kt`) is
+  a native Media3 ExoPlayer. It plays FIRST-PARTY streams
+  only: the catalog/lesson overlay's `stream` (HLS master
+  playlist) with one fallback to `stream_mp4` (progressive
+  MP4), both served from our own hosting.
+- A stream URL reaches the player only by surviving
+  `videoFromMap`'s validation (`streamUrlAllowed`,
+  unit-tested): it must be https on exactly
+  `sentinelsafeguard.net`. Off-host values, look-alike hosts
+  (`sentinelsafeguard.net.evil.example`), userinfo smuggling
+  and plain http are dropped to null at parse time — no code
+  path downstream can be handed a source the rule refused.
+  There is no navigation surface to police because there is
+  no browser: the player fetches the media it was given and
+  its segments/keys from the same origin.
+- Playback failure is honest, never a dead black box: when
+  every source errors, the pane shows an error line; a video
+  with no stream shows a plain notice. The player is
+  released when its screen closes and paused when the app
+  backgrounds.
+- YouTube survives only as an EXTERNAL handoff: the player
+  screen's "Open on YouTube" button (both surfaces) hands
   the watch page to the system browser / YouTube app through
-  the platform URL opener, built only from an id that passes
-  the same `youtubeIdWellFormed` validation the pane applies;
-  a malformed id renders no button.
+  the platform URL opener, built by `youtubeWatchUrl` only
+  from an id passing `youtubeIdWellFormed`; a malformed id
+  renders no button. No YouTube page, script, cookie or
+  tracker ever loads inside the app.
+- The desktop edition has no native player: its pane hands
+  the MP4 stream (or YouTube, when a video has no stream) to
+  the system player/browser — the same external-handoff
+  shape, and no WebView there either.
+- No app credential is anywhere near playback: streams are
+  public media on the public host, fetched without the
+  session token (the API client remains a separate
+  HttpURLConnection stack).
 
-Any second WebView, or any widening of the allowed URL shape,
-is a new security decision, not an edit.
+## App-lock warm-return grace (1.3.0)
+
+The PIN lock re-locks on return from background — with one
+bounded exception: a return within **120 seconds** of
+backgrounding skips the unlock demand (`relockRequired`,
+unit-tested). The timestamp is in-memory only; a cold start
+always locks. **Anti-cheat exception, unchanged:** while a
+live exam/final paper is active there is no grace —
+backgrounding still counts toward the paper's honest `blurs`
+and the return re-locks immediately. PIN storage, the
+Argon2id verifier, the attempt throttle and the biometric
+vault are untouched by the grace.
 
 ## Reporting
 

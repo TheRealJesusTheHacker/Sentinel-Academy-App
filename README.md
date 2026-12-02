@@ -34,8 +34,9 @@ preview of one. What the app does today:
   complete in order, one at a time — the same rule the Academy
   site states. Lessons render natively from the
   server's structured blocks, including hands-on exercises.
-  Course videos play in the app's one locked WebView pane
-  (youtube-nocookie embed only — see SECURITY.md), hands-on
+  Course videos play in the app's native player from
+  first-party streams (no WebView anywhere — see SECURITY.md),
+  hands-on
   labs complete by attestation recorded on the server, and
   Home carries a "Continue learning" card from the account's
   resume data. Signed-out visitors can browse the catalog and

@@ -104,6 +104,9 @@
     <string name="video_watch">Watch the video</string>
     <string name="video_episode">%1$s · Episode %2$d</string>
     <string name="video_open_external">Open on YouTube</string>
+    <string name="video_open_stream">Play the video</string>
+    <string name="video_youtube_only">This episode plays on YouTube — use the button below.</string>
+    <string name="video_playback_error">This video couldn\'t play here. You can open it on YouTube below.</string>
     <string name="lab_section">HANDS-ON LAB</string>
     <string name="lab_meta">%1$d min · %2$d steps</string>
     <string name="lab_open">Open the lab</string>

@@ -1,16 +1,17 @@
 package net.sentinelsafeguard.academyapp
 
+import net.sentinelsafeguard.academyapp.data.VideoInfo
 import net.sentinelsafeguard.academyapp.data.labAllChecked
 import net.sentinelsafeguard.academyapp.data.labCompletionPayload
 import net.sentinelsafeguard.academyapp.data.labFromMap
 import net.sentinelsafeguard.academyapp.data.lessonEnterablePreview
+import net.sentinelsafeguard.academyapp.data.playbackSources
+import net.sentinelsafeguard.academyapp.data.posterUrlFor
 import net.sentinelsafeguard.academyapp.data.resumeFromMap
-import net.sentinelsafeguard.academyapp.data.VIDEO_WRAPPER_BASE_URL
+import net.sentinelsafeguard.academyapp.data.streamUrlAllowed
 import net.sentinelsafeguard.academyapp.data.videoFromMap
-import net.sentinelsafeguard.academyapp.data.videoNavigationAllowed
-import net.sentinelsafeguard.academyapp.data.youtubeEmbedHtml
-import net.sentinelsafeguard.academyapp.data.youtubeEmbedUrl
 import net.sentinelsafeguard.academyapp.data.youtubeIdWellFormed
+import net.sentinelsafeguard.academyapp.data.youtubeWatchUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,14 +20,16 @@ import org.junit.Test
 
 /**
  * Improvement program (2026-12-01) pure rules: video/lab/resume
- * parsing, the lab completion payload, the locked player's
- * navigation law, and the guest-preview gate. The parsers run on
- * the Map shapes AcademyApi builds from the wire JSON, so these
- * tests pin the WIRE rules, not a test-only dialect.
+ * parsing, the lab completion payload, and the guest-preview
+ * gate. Since 1.3.0 also the native player's trust rules: the
+ * own-host stream validation and the HLS -> MP4 source order.
+ * The parsers run on the Map shapes AcademyApi builds from the
+ * wire JSON, so these tests pin the WIRE rules, not a
+ * test-only dialect.
  */
 class ImprovementLogicTest {
 
-    // ---- Video identity + embed URL ----
+    // ---- Video identity + watch URL (the YouTube handoff) ----
 
     @Test
     fun youtubeIdGateAcceptsOnlyIdShapes() {
@@ -40,77 +43,98 @@ class ImprovementLogicTest {
     }
 
     @Test
-    fun embedUrlIsExactlyTheNocookieEmbed() {
+    fun watchUrlIsExactlyTheCanonicalWatchPage() {
         assertEquals(
-            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
-            youtubeEmbedUrl("dQw4w9WgXcQ"),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            youtubeWatchUrl("dQw4w9WgXcQ"),
         )
-        assertNull(youtubeEmbedUrl("not a url!!"))
-        assertNull(youtubeEmbedUrl(""))
+        assertNull(youtubeWatchUrl("not a url!!"))
+        assertNull(youtubeWatchUrl(""))
     }
 
-    // ---- Error 153 wrapper (1.2.1) ----
+    // ---- First-party streams (1.3.0): own-host validation ----
+
+    private val hls =
+        "https://sentinelsafeguard.net/media/academy/basics/ep02/master.m3u8"
+    private val mp4 =
+        "https://sentinelsafeguard.net/media/academy/basics/ep02/file.mp4"
 
     @Test
-    fun embedHtmlIsNullForMalformedIds() {
-        assertNull(youtubeEmbedHtml(""))
-        assertNull(youtubeEmbedHtml("not a url!!"))
-        assertNull(youtubeEmbedHtml("slash/in/id00"))
-        assertNull(youtubeEmbedHtml("x".repeat(21)))
-        // Attribute-breakout attempts are malformed ids, not HTML.
-        assertNull(youtubeEmbedHtml("abc\" onload=\"x"))
-        assertNull(youtubeEmbedHtml("dQw4w9WgXcQ?autoplay=1"))
-    }
-
-    @Test
-    fun embedHtmlWrapsExactlyTheEmbedUrlWithReferrerPolicy() {
-        val html = youtubeEmbedHtml("dQw4w9WgXcQ")!!
-        val embed = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
-        // Exactly one iframe, exactly one occurrence of the
-        // embed URL (the iframe's src and nothing else).
-        assertEquals(1, html.split("<iframe").size - 1)
-        assertEquals(1, html.split(embed).size - 1)
-        assertTrue(html.contains("src=\"$embed\""))
-        // The Referer the bare loadUrl lacked (Error 153).
-        assertTrue(html.contains("referrerpolicy=\"strict-origin-when-cross-origin\""))
-        assertTrue(html.contains("allowfullscreen"))
-        // Minimal inline CSS only: no margin, borderless frame
-        // filling the pane.
-        assertTrue(html.contains("margin:0"))
-        assertTrue(html.contains("iframe{border:0;width:100%;height:100%"))
-        // No script, no other remote load of any kind.
-        assertFalse(html.contains("<script"))
-        assertFalse(html.contains("http://"))
+    fun streamUrlAllowedAcceptsOnlyHttpsOnOurHost() {
+        assertTrue(streamUrlAllowed(hls))
+        assertTrue(streamUrlAllowed(mp4))
+        // Not https.
+        assertFalse(streamUrlAllowed("http://sentinelsafeguard.net/media/academy/basics/ep02/file.mp4"))
+        // Off-host, look-alike host, and userinfo smuggling.
+        assertFalse(streamUrlAllowed("https://evil.example/media/academy/basics/ep02/file.mp4"))
+        assertFalse(streamUrlAllowed("https://sentinelsafeguard.net.evil.example/file.mp4"))
+        assertFalse(streamUrlAllowed("https://sentinelsafeguard.net@evil.example/file.mp4"))
+        assertFalse(streamUrlAllowed("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"))
+        // Absent / malformed.
+        assertFalse(streamUrlAllowed(null))
+        assertFalse(streamUrlAllowed(""))
+        assertFalse(streamUrlAllowed("not a url"))
     }
 
     @Test
-    fun embedWrapperBaseIsAnArgumentNotADocumentOrNavigation() {
-        // The base origin is pinned as the loadDataWithBaseURL
-        // argument value…
-        assertEquals("https://academy.sentinelsafeguard.net/", VIDEO_WRAPPER_BASE_URL)
-        // …it never appears inside the wrapper HTML (nothing in
-        // the document loads it)…
-        val html = youtubeEmbedHtml("dQw4w9WgXcQ")!!
-        assertFalse(html.contains("academy.sentinelsafeguard.net"))
-        // …and the navigation law was NOT widened for it: the
-        // pane may never navigate to the Academy site itself.
-        assertFalse(videoNavigationAllowed(VIDEO_WRAPPER_BASE_URL))
-        assertFalse(videoNavigationAllowed("https://academy.sentinelsafeguard.net/embed/dQw4w9WgXcQ"))
+    fun videoFromMapKeepsValidStreamsAndDropsInvalidOnes() {
+        val full = videoFromMap(
+            mapOf(
+                "id" to "dQw4w9WgXcQ", "title" to "T",
+                "stream" to hls, "stream_mp4" to mp4,
+            ),
+        )!!
+        assertEquals(hls, full.streamUrl)
+        assertEquals(mp4, full.streamMp4Url)
+        // An off-host HLS and an http MP4 both drop to null;
+        // the video itself survives (YouTube handoff only).
+        val bad = videoFromMap(
+            mapOf(
+                "id" to "dQw4w9WgXcQ", "title" to "T",
+                "stream" to "https://evil.example/master.m3u8",
+                "stream_mp4" to "http://sentinelsafeguard.net/file.mp4",
+            ),
+        )!!
+        assertNull(bad.streamUrl)
+        assertNull(bad.streamMp4Url)
+        // Absent fields (the pre-overlay shape) read as null.
+        val bare = videoFromMap(mapOf("id" to "dQw4w9WgXcQ", "title" to "T"))!!
+        assertNull(bare.streamUrl)
+        assertNull(bare.streamMp4Url)
     }
 
     @Test
-    fun videoNavigationAllowsOnlyTheEmbedShape() {
-        assertTrue(videoNavigationAllowed("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"))
-        assertFalse(videoNavigationAllowed("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
-        assertFalse(videoNavigationAllowed("https://youtu.be/dQw4w9WgXcQ"))
-        assertFalse(videoNavigationAllowed("http://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"))
-        assertFalse(videoNavigationAllowed("https://www.youtube-nocookie.com/embed/"))
-        assertFalse(videoNavigationAllowed("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ/extra"))
-        assertFalse(videoNavigationAllowed("https://evil.example/embed/dQw4w9WgXcQ"))
-        assertFalse(videoNavigationAllowed("https://www.youtube-nocookie.com.evil.example/embed/dQw4w9WgXcQ"))
-        assertFalse(videoNavigationAllowed(null))
-        assertFalse(videoNavigationAllowed(""))
-        assertFalse(videoNavigationAllowed("javascript:alert(1)"))
+    fun playbackSourcesOrderHlsThenMp4() {
+        fun video(stream: String?, mp4: String?) = VideoInfo(
+            id = "dQw4w9WgXcQ", title = "T", series = "", episode = 0,
+            lesson = null, streamUrl = stream, streamMp4Url = mp4,
+        )
+        assertEquals(listOf(hls, mp4), playbackSources(video(hls, mp4)))
+        assertEquals(listOf(mp4), playbackSources(video(null, mp4)))
+        assertEquals(listOf(hls), playbackSources(video(hls, null)))
+        assertEquals(emptyList<String>(), playbackSources(video(null, null)))
+    }
+
+    @Test
+    fun posterUrlDerivesFromTheStreamDirectory() {
+        val v = videoFromMap(
+            mapOf(
+                "id" to "dQw4w9WgXcQ", "title" to "T",
+                "stream" to hls, "stream_mp4" to mp4,
+            ),
+        )!!
+        assertEquals(
+            "https://sentinelsafeguard.net/media/academy/basics/ep02/poster.jpg",
+            posterUrlFor(v),
+        )
+        // MP4-only video: the poster still derives.
+        val mp4Only = v.copy(streamUrl = null)
+        assertEquals(
+            "https://sentinelsafeguard.net/media/academy/basics/ep02/poster.jpg",
+            posterUrlFor(mp4Only),
+        )
+        // No stream, no poster.
+        assertNull(posterUrlFor(v.copy(streamUrl = null, streamMp4Url = null)))
     }
 
     // ---- Video parsing ----

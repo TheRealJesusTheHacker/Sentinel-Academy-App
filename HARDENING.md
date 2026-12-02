@@ -26,17 +26,14 @@ re-audit (the family cycle is build → audit → fix → re-audit).
   only — never plain preferences, never logs.
 - Lesson-content rendering: the sanitized-subset rule in
   docs/API-CONTRACT.md Area 3 — no raw HTML reaches a renderer.
-  Lessons still render natively with no WebView. The ONE WebView
-  in the app (1.2.0, improvement program) is the locked video
-  pane in ui/Platform.kt: it reaches only the youtube-nocookie
-  embed URL built from a validated video id — since 1.2.1 via
-  the local youtubeEmbedHtml wrapper loaded with
-  loadDataWithBaseURL (base https://academy.sentinelsafeguard.net/,
-  the Error 153 / Referer fix; the base is an origin assignment,
-  not a fetch, and is NOT an allowed navigation) — JavaScript on
-  for that embed only, every other navigation blocked by the pure
-  videoNavigationAllowed rule — see SECURITY.md. No other
-  WebView is to be added.
+  Lessons still render natively with no WebView. The one
+  WebView the app ever carried (1.2.0–1.2.2, the locked YouTube
+  embed pane) was DELETED in 1.3.0 after two embed builds
+  failed on the owner's phone: course videos now play in a
+  native Media3 player from first-party streams (https,
+  sentinelsafeguard.net only — validated at parse time by the
+  pure streamUrlAllowed rule), and the sweep pins ZERO
+  WebViews — see SECURITY.md. No WebView is to be added.
 - App-lock wiring: idle re-lock, lock on background, PIN attempt
   behaviour — built on the scaffolding, audited as its own change.
 - Log audit: no tokens, no lesson content, no PII in any log line.

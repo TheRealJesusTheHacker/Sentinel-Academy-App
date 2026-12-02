@@ -7,12 +7,16 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Sentinel Academy Desktop 1.0.5 — Compose Multiplatform port of the
+// Sentinel Academy Desktop 1.0.6 — Compose Multiplatform port of the
 // Android app. This module compiles the SHARED sources directly from
 // ../app/src/main/java (the pure data layer + every UI screen) and
 // adds only the desktop platform seams (Platform.kt, DesktopStore.kt,
 // Main.kt). The Android module is a separate build and is untouched
 // by this file. See ../PROGRAM records / desktop/README.md.
+// 1.0.6 (2026-12-01, with Android 1.3.0): the video pane hands the
+// first-party MP4 stream to the system player/browser when the
+// overlay carries one (YouTube only when it does not), and the
+// shared lock gains the warm-return grace.
 // ---------------------------------------------------------------------------
 
 val sharedUiAndData = listOf(
@@ -149,7 +153,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi)
             packageName = "sentinel-academy"
-            packageVersion = "1.0.5"
+            packageVersion = "1.0.6"
             description = "Sentinel Academy — courses, exams and certificates from Sentinel Safeguard"
             vendor = "Sentinel Safeguard LLC"
             linux {

@@ -67,9 +67,12 @@ data class QuizBest(val pct: Int, val passed: Boolean)
 data class TrackProgress(val finalPassed: Boolean, val finalPct: Int?, val practicePct: Int?)
 
 /** A course/lesson video (IMPROVEMENT PROGRAM 2026-12-01):
- *  the server's overlay names a published YouTube video by id
- *  only — no URL is carried, so the one playback URL the app can
- *  build is the locked youtube-nocookie embed (AcademyLogic). */
+ *  the server's overlay names a published YouTube video by id,
+ *  and — since 1.3.0 — may also carry first-party stream URLs
+ *  (an HLS master playlist and a progressive MP4) served from
+ *  sentinelsafeguard.net. The native player prefers the
+ *  streams; the YouTube id remains as the external-handoff
+ *  fallback (AcademyLogic validates every URL shape). */
 data class VideoInfo(
     val id: String,
     val title: String,
@@ -78,6 +81,13 @@ data class VideoInfo(
     /** Lesson slug this video is matched to, when the overlay
      *  matched it to one lesson rather than the whole course. */
     val lesson: String?,
+    /** HLS master playlist URL on our own host (1.3.0), or
+     *  null when the overlay carries none or it failed
+     *  validation — never an off-host or non-https value. */
+    val streamUrl: String? = null,
+    /** Progressive MP4 URL on our own host (1.3.0), same
+     *  validation rule as [streamUrl]. */
+    val streamMp4Url: String? = null,
 )
 
 /** One hands-on lab step: the instruction ([t]) and the line

@@ -28,6 +28,8 @@ import java.io.File
 import java.util.Locale
 import net.sentinelsafeguard.academyapp.R
 import net.sentinelsafeguard.academyapp.data.DesktopStore
+import net.sentinelsafeguard.academyapp.data.VideoInfo
+import net.sentinelsafeguard.academyapp.data.youtubeWatchUrl
 import net.sentinelsafeguard.academyapp.desktop.DesktopStrings
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelContainerHigh
@@ -102,8 +104,9 @@ fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
 
 /** Window-focus twin of the Android lifecycle law: losing window
  *  focus during a live paper counts as a backgrounding (the
- *  score call's honest `blurs`); regaining focus with the lock
- *  armed re-locks. */
+ *  score call's honest `blurs`); regaining focus runs the lock
+ *  rule (the shared ViewModel's — since 1.3.0 with the
+ *  warm-return grace, live papers excepted). */
 @Composable
 fun PlatformLifecycleEffects(vm: AcademyViewModel) {
     val focused = LocalWindowInfo.current.isWindowFocused
@@ -120,25 +123,37 @@ fun PlatformLifecycleEffects(vm: AcademyViewModel) {
     }
 }
 
-/** Desktop video (1.2.0): Compose Desktop carries no WebView
- *  in this app's pinned graph and none is added — the pane is
- *  an honest handoff: the video's title surface plus a button
- *  that opens the watch page in the system browser. The locked
- *  in-app player is the Android pane; nothing here pretends
- *  playback happens inside the desktop window. Since 1.2.2
- *  the shared VideoPlayerScreen also carries the same
- *  "Open on YouTube" button under the pane on both surfaces
- *  (Android had no escape at all before) — same action, the
- *  platform URL opener. */
+/** Desktop video: Compose Desktop carries no WebView in this
+ *  app's pinned graph and none is added — the pane is an
+ *  honest handoff to the system player/browser; nothing here
+ *  pretends playback happens inside the desktop window. Since
+ *  1.3.0 (desktop 1.0.6), when the video carries a first-party
+ *  stream the handoff opens the progressive MP4 (the system
+ *  player/browser plays OUR file); YouTube is the target only
+ *  when the video has no stream. The shared VideoPlayerScreen
+ *  also carries its own "Open on YouTube" button under the
+ *  pane on both surfaces — the standing external escape. */
 @Composable
-fun VideoPlayerPane(videoId: String, modifier: Modifier = Modifier) {
+fun VideoPlayerPane(video: VideoInfo, modifier: Modifier = Modifier) {
     val openUrl = rememberUrlOpener()
     Column(modifier = modifier) {
-        PrimaryButton(
-            text = stringResource(R.string.video_open_external),
-            onClick = { openUrl("https://www.youtube.com/watch?v=$videoId") },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        val mp4 = video.streamMp4Url
+        if (mp4 != null) {
+            PrimaryButton(
+                text = stringResource(R.string.video_open_stream),
+                onClick = { openUrl(mp4) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            val watchUrl = youtubeWatchUrl(video.id)
+            if (watchUrl != null) {
+                PrimaryButton(
+                    text = stringResource(R.string.video_open_external),
+                    onClick = { openUrl(watchUrl) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 
@@ -157,7 +172,7 @@ fun rememberAcademyViewModel(): AcademyViewModel {
         AcademyViewModel(
             store = DesktopStore(),
             catalogCacheDir = File(DesktopStore.configDir(), "catalog_cache"),
-            userAgent = "SentinelAcademyApp/1.0.5 (Desktop)",
+            userAgent = "SentinelAcademyApp/1.0.6 (Desktop)",
         )
     }
     DisposableEffect(vm) {
@@ -167,7 +182,7 @@ fun rememberAcademyViewModel(): AcademyViewModel {
 }
 
 @Composable
-fun appVersionName(): String = "1.0.5"
+fun appVersionName(): String = "1.0.6"
 
 /** Desktop twin of the update-check seam (1.0.4+): the feed
  *  carries Android editions only, so there is no honest code

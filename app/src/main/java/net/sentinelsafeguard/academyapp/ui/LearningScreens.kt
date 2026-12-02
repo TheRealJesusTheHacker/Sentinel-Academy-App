@@ -34,7 +34,7 @@ import net.sentinelsafeguard.academyapp.data.Course
 import net.sentinelsafeguard.academyapp.data.ResumeItem
 import net.sentinelsafeguard.academyapp.data.VideoInfo
 import net.sentinelsafeguard.academyapp.data.labAllChecked
-import net.sentinelsafeguard.academyapp.data.youtubeIdWellFormed
+import net.sentinelsafeguard.academyapp.data.youtubeWatchUrl
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelMuted
@@ -46,9 +46,10 @@ import net.sentinelsafeguard.academyapp.ui.theme.SentinelMuted
 //
 // Honesty rules held throughout:
 // - A video card exists only when the server overlay names a
-//   video; playback is the platform pane (Android: the ONE
-//   locked WebView — see Platform.kt and SECURITY.md; desktop:
-//   an honest open-on-YouTube handoff).
+//   video; playback is the platform pane (Android: the native
+//   Media3 player over first-party streams — see Platform.kt
+//   and SECURITY.md; desktop: an honest system-player/browser
+//   handoff).
 // - Lab checkboxes are local UI state only. Completion exists
 //   only when the server confirms it (lab_done on the catalog
 //   overlay, refreshed after the attestation POST).
@@ -123,24 +124,25 @@ fun VideoPlayerScreen(video: VideoInfo, reduced: Boolean, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         VideoPlayerPane(
-            videoId = video.id,
+            video = video,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
         )
-        // "Open on YouTube" escape (1.2.2, mirror parity): the
-        // desktop pane has always carried this handoff; the
-        // phone had none, so a pane that cannot play was a dead
-        // end (owner's device, 2026-12-01). The button now
-        // lives here, under the pane on BOTH surfaces, wired
-        // through the platform URL opener (Android: ACTION_VIEW;
-        // desktop: the system browser). The id must pass the
-        // same validation the pane itself applies — a malformed
-        // id shows no button rather than a URL built from
-        // unvalidated input.
-        if (youtubeIdWellFormed(video.id)) {
+        // "Open on YouTube" (1.2.2, mirror parity; since 1.3.0
+        // the SECONDARY affordance): playback is native now,
+        // but the button stays under the pane on BOTH surfaces
+        // as the standing escape — the only affordance for a
+        // video with no first-party stream, and the way out
+        // when native playback fails. Wired through the
+        // platform URL opener (Android: ACTION_VIEW; desktop:
+        // the system browser). The URL comes from
+        // youtubeWatchUrl — a malformed id shows no button
+        // rather than a URL built from unvalidated input.
+        val watchUrl = youtubeWatchUrl(video.id)
+        if (watchUrl != null) {
             Spacer(Modifier.height(16.dp))
             GhostButton(
                 text = stringResource(R.string.video_open_external),
-                onClick = { openUrl("https://www.youtube.com/watch?v=${video.id}") },
+                onClick = { openUrl(watchUrl) },
                 modifier = Modifier.fillMaxWidth(),
                 reduced = reduced,
             )

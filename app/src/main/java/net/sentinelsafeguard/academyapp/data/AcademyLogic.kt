@@ -64,6 +64,36 @@ fun signupPasswordProblem(password: String): String? = when {
 fun sessionExpired(expiresAtEpochSec: Long, nowEpochSec: Long): Boolean =
     expiresAtEpochSec <= 0L || nowEpochSec >= expiresAtEpochSec
 
+/** Warm-return grace for the app lock (1.3.0): the window in
+ *  which returning from the background does NOT re-demand the
+ *  PIN — two minutes, long enough for the switch-to-authenticator
+ *  / answer-a-message round trip the lock kept punishing, short
+ *  enough that a phone set down unlocked is locked again almost
+ *  immediately after. */
+const val LOCK_RETURN_GRACE_MS: Long = 120_000L
+
+/** The re-lock decision on return from background, as a pure
+ *  rule (the ViewModel supplies the facts):
+ *  - A live exam/final paper ([examActive]) re-locks ALWAYS,
+ *    immediately — the anti-cheat posture is unchanged by the
+ *    grace: backgrounding during a paper still counts and the
+ *    paper is never left sitting open behind an unlocked return.
+ *  - No recorded backgrounding ([backgroundedAtMs] null — a
+ *    cold start, or a return the lifecycle never paired with a
+ *    stop) re-locks: the grace is earned only by a timed,
+ *    in-process warm return. Cold starts always lock (boot()
+ *    never consults this rule at all).
+ *  - Otherwise the return is within grace when at most
+ *    [LOCK_RETURN_GRACE_MS] elapsed since the backgrounding;
+ *    past the window, re-lock. A clock reading earlier than
+ *    the backgrounding (skew) reads as within grace rather
+ *    than locking a legitimate instant return. */
+fun relockRequired(backgroundedAtMs: Long?, nowMs: Long, examActive: Boolean): Boolean {
+    if (examActive) return true
+    val since = backgroundedAtMs ?: return true
+    return nowMs - since > LOCK_RETURN_GRACE_MS
+}
+
 /** Weekly-goal progress for the streak card: the goal is framed
  *  as "a guide, not a requirement" (contract §5.1) everywhere it
  *  appears; this is only the fill fraction for the quiet bar. */
@@ -281,96 +311,94 @@ private val YOUTUBE_ID_RE = Regex("^[A-Za-z0-9_-]{6,20}$")
 
 fun youtubeIdWellFormed(id: String): Boolean = YOUTUBE_ID_RE.matches(id)
 
-/** The ONLY playback URL the app builds: the privacy-enhanced
- *  embed host, the validated id, no query, no parameters. Null
- *  for a malformed id — the card then offers no playback at all
- *  rather than a guess. */
-fun youtubeEmbedUrl(videoId: String): String? =
+/** The YouTube WATCH URL for the "Open on YouTube" handoff
+ *  (the secondary button under the native player, both
+ *  surfaces): the validated id on the canonical watch page,
+ *  nothing else. Null for a malformed id — the button then
+ *  renders nothing rather than a URL built from unvalidated
+ *  input. Since 1.3.0 this is the ONLY YouTube URL the app
+ *  builds: playback itself is native (below), and YouTube
+ *  survives only as this external handoff, opened by the
+ *  system browser / YouTube app — never inside the app. */
+fun youtubeWatchUrl(videoId: String): String? =
     if (youtubeIdWellFormed(videoId)) {
-        "https://www.youtube-nocookie.com/embed/$videoId"
+        "https://www.youtube.com/watch?v=$videoId"
     } else {
         null
     }
 
-/** The wrapper document's base URL (1.2.1, Error 153 fix).
- *
- *  YouTube's player refuses a bare WebView load of the embed
- *  URL with Error 153 ("player configuration error"): the
- *  request carries no valid HTTP Referer, because a top-level
- *  loadUrl() has no embedding origin. The fix is the shape
- *  YouTube documents for embeds: a real embedding PAGE whose
- *  origin is the Referer. The pane therefore loads a minimal
- *  local HTML wrapper (see youtubeEmbedHtml) via
- *  loadDataWithBaseURL with THIS base — the Academy site's own
- *  origin, the service the video belongs to.
- *
- *  This value is an ARGUMENT to loadDataWithBaseURL, never a
- *  document the pane fetches: the wrapper HTML contains no
- *  reference to it, no navigation to it is needed or allowed,
- *  and videoNavigationAllowed below is deliberately NOT widened
- *  for it. loadDataWithBaseURL assigns the data document this
- *  origin locally; it performs no network load of the base. */
-const val VIDEO_WRAPPER_BASE_URL: String = "https://academy.sentinelsafeguard.net/"
+// ---------------------------------------------------------------------------
+// First-party streams (1.3.0): the native player's sources.
+//
+// Owner directive after two embed builds failed on his phone
+// (1.2.1 Error 153's wrapper rendered a dead black pane;
+// 1.2.2's cookie/DOM-storage widening never got a confirmed
+// play either): video plays INSIDE the app, from OUR OWN
+// hosting, with no YouTube in the playback path at all. The
+// WebView is deleted outright — the family's zero-WebView law
+// is fully restored (SECURITY.md) — and the Android pane is a
+// Media3 ExoPlayer over server-supplied stream URLs.
+//
+// The trust rule is enforced HERE, at parse time, so no code
+// path downstream can be handed a bad source: a stream URL is
+// kept only when it is https on exactly our own host. An
+// overlay value that is http, off-host, a look-alike subdomain
+// (sentinelsafeguard.net.evil.example), or malformed is
+// dropped to null — the video then behaves exactly like a
+// pre-1.3.0 video (YouTube handoff only), never a player
+// pointed somewhere unexpected.
+// ---------------------------------------------------------------------------
 
-/** The local wrapper document for the player pane (1.2.1).
- *
- *  Exactly one element: an <iframe> whose src is the exact
- *  nocookie embed URL for [videoId], carrying
- *  referrerpolicy="strict-origin-when-cross-origin" so the
- *  iframe's request tells YouTube the embedding origin (the
- *  wrapper's base, VIDEO_WRAPPER_BASE_URL) — that Referer is
- *  what Error 153 was missing. Inline CSS only: no scripts, no
- *  external resources, nothing else loadable.
- *
- *  The id interpolated here has passed youtubeIdWellFormed
- *  (^[A-Za-z0-9_-]{6,20}$): that charset contains no quote,
- *  angle bracket, ampersand or whitespace, so it is
- *  HTML-attribute-safe as-is and cannot break out of the src
- *  attribute or the document. A malformed id returns null —
- *  the pane then offers no playback rather than a guess, the
- *  same rule as youtubeEmbedUrl. */
-fun youtubeEmbedHtml(videoId: String): String? {
-    val embedUrl = youtubeEmbedUrl(videoId) ?: return null
-    return """<!DOCTYPE html><html><head><meta charset="utf-8">""" +
-        """<style>html,body{margin:0;padding:0;height:100%;background:#000}""" +
-        """iframe{border:0;width:100%;height:100%;display:block}</style></head>""" +
-        """<body><iframe src="$embedUrl" """ +
-        """referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>""" +
-        """</body></html>"""
-}
+/** The only host a native stream may come from. */
+const val STREAM_HOST: String = "sentinelsafeguard.net"
 
-/** The locked player's navigation law, as a pure rule so the
- *  WebViewClient and the tests share one definition: a
- *  navigation is allowed ONLY to the exact embed URL shape —
- *  https, host www.youtube-nocookie.com, path /embed/<valid id>.
- *  Everything else (watch pages, youtu.be, other hosts, http,
- *  subpaths, query smuggling onto another path) is blocked.
- *
- *  The 1.2.1 wrapper (youtubeEmbedHtml) does NOT widen this
- *  rule, deliberately:
- *  - The wrapper document itself is loaded with
- *    loadDataWithBaseURL — a local data load, not a navigation
- *    to VIDEO_WRAPPER_BASE_URL, so the base origin never needs
- *    to pass this rule and is not added to it (adding it would
- *    let the pane navigate to the real Academy site, a page
- *    this pane must never reach).
- *  - The wrapper's one iframe loads the exact embed URL, which
- *    already passes this rule unchanged if the WebView consults
- *    it for the frame.
- *  So every REMOTE navigation keeps the 1.2.0 law verbatim. */
-fun videoNavigationAllowed(url: String?): Boolean {
+/** True when [url] is an https URL on exactly [STREAM_HOST].
+ *  Userinfo and look-alike hosts fail: the URI's host must
+ *  equal the host outright, so
+ *  `sentinelsafeguard.net@evil.example` and
+ *  `sentinelsafeguard.net.evil.example` are both refused. */
+fun streamUrlAllowed(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
     val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
     if (uri.scheme != "https") return false
-    if (uri.host != "www.youtube-nocookie.com") return false
-    val path = uri.path ?: return false
-    if (!path.startsWith("/embed/")) return false
-    return youtubeIdWellFormed(path.removePrefix("/embed/"))
+    return uri.host == STREAM_HOST
+}
+
+/** A wire stream value -> the model value: the URL itself
+ *  when it passes [streamUrlAllowed], else null (absent,
+ *  blank, non-string and invalid all degrade identically). */
+fun streamUrlFromWire(raw: Any?): String? =
+    (raw as? String)?.takeIf { streamUrlAllowed(it) }
+
+/** The native player's source order for [video]: the HLS
+ *  master playlist first (adaptive), the progressive MP4 as
+ *  the one fallback. Empty when the video carries no stream —
+ *  the caller then offers the YouTube handoff as the only
+ *  affordance. Pure, so the fallback order is unit-tested,
+ *  not just read off the player wiring. */
+fun playbackSources(video: VideoInfo): List<String> =
+    listOfNotNull(video.streamUrl, video.streamMp4Url)
+
+/** The poster for [video]: poster.jpg sits beside the stream
+ *  files (the server's media layout), so it is derived from
+ *  the first stream URL by replacing its last path segment.
+ *  The result must pass [streamUrlAllowed] like any other
+ *  stream URL; null when there is no stream or the derivation
+ *  is malformed. Display-only — a missing poster degrades to
+ *  the player's own surface, never to an error. */
+fun posterUrlFor(video: VideoInfo): String? {
+    val src = video.streamUrl ?: video.streamMp4Url ?: return null
+    val cut = src.lastIndexOf('/')
+    if (cut < 0) return null
+    return (src.substring(0, cut + 1) + "poster.jpg").takeIf { streamUrlAllowed(it) }
 }
 
 /** Catalog/lesson `video` object -> the model. Requires a
  *  well-formed id and a title; series/episode default honestly
- *  (empty series, episode 0 = "no episode number shown"). */
+ *  (empty series, episode 0 = "no episode number shown"). The
+ *  1.3.0 stream fields (`stream`, `stream_mp4`) are validated
+ *  by [streamUrlFromWire]: an invalid value drops to null, it
+ *  never disqualifies the video itself. */
 fun videoFromMap(m: Map<String, Any?>?): VideoInfo? {
     if (m == null) return null
     val id = m["id"] as? String ?: return null
@@ -382,6 +410,8 @@ fun videoFromMap(m: Map<String, Any?>?): VideoInfo? {
         series = m["series"] as? String ?: "",
         episode = (m["episode"] as? Number)?.toInt() ?: 0,
         lesson = (m["lesson"] as? String)?.takeIf { it.isNotBlank() },
+        streamUrl = streamUrlFromWire(m["stream"]),
+        streamMp4Url = streamUrlFromWire(m["stream_mp4"]),
     )
 }
 

@@ -116,8 +116,22 @@ android {
         //     shared player screen gains the "Open on YouTube"
         //     escape under the pane on both surfaces (Android
         //     had none). Desktop twin: 1.0.5.
-        versionCode = 9
-        versionName = "1.2.2"
+        // 1.3.0 (2026-12-01, owner directive): video plays
+        //     INSIDE the app WITHOUT YouTube. The WebView is
+        //     deleted outright — the zero-WebView law is fully
+        //     restored — and the pane is a native Media3
+        //     ExoPlayer over first-party streams (the overlay's
+        //     `stream` HLS, falling back once to `stream_mp4`;
+        //     only https URLs on sentinelsafeguard.net survive
+        //     parsing). YouTube remains only as the "Open on
+        //     YouTube" external handoff under the player. Plus
+        //     the PIN warm-return grace: returning within
+        //     120 s of backgrounding no longer re-demands the
+        //     PIN — except during a live exam paper, which
+        //     re-locks immediately as always. Desktop twin:
+        //     1.0.6 (its pane hands off the MP4 stream).
+        versionCode = 10
+        versionName = "1.3.0"
     }
 
     signingConfigs {
@@ -258,6 +272,18 @@ dependencies {
     // Bouncy Castle provider. Pinned in
     // gradle/verification-metadata.xml like every dependency.
     implementation("org.bouncycastle:bcprov-jdk18on:1.77")
+
+    // Native video playback (1.3.0): Media3 ExoPlayer — the
+    // WebView embed is deleted and course videos play from
+    // first-party HLS/MP4 streams on our own host. media3-ui
+    // supplies the PlayerView (controller: play/pause/seek);
+    // media3-exoplayer-hls supplies the HLS source factory the
+    // default media-source factory picks up for .m3u8. Every
+    // module (and its transitives) is pinned in
+    // gradle/verification-metadata.xml like every dependency.
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 
