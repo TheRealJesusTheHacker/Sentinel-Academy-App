@@ -22,6 +22,7 @@ import net.sentinelsafeguard.academyapp.data.ScoreResult
 import net.sentinelsafeguard.academyapp.data.AppStore
 import net.sentinelsafeguard.academyapp.data.Streaks
 import net.sentinelsafeguard.academyapp.data.VerifyResult
+import net.sentinelsafeguard.academyapp.data.isPaywallRefusal
 import net.sentinelsafeguard.academyapp.data.relockRequired
 import net.sentinelsafeguard.academyapp.data.sessionExpired
 import net.sentinelsafeguard.academyapp.data.withSettings
@@ -442,6 +443,25 @@ class AcademyViewModel(
         }
     }
 
+    // ---------------- Expert paywall (1.4.0) ----------------
+
+    /** Set when a gated call answers with the server's paywall
+     *  refusal: AppRoot observes it, routes to the paywall
+     *  surface for that track, and clears it. A paywall refusal
+     *  is never rendered as a raw error or left as a dead end. */
+    var paywallSignal by mutableStateOf<String?>(null)
+        private set
+
+    fun clearPaywallSignal() {
+        paywallSignal = null
+    }
+
+    private fun isPaywall(r: ApiResult.Err): Boolean =
+        isPaywallRefusal(
+            r.status,
+            r.body?.optString("error")?.takeIf { it.isNotBlank() },
+        )
+
     // ---------------- Lesson ----------------
 
     var lesson by mutableStateOf<LessonPayload?>(null)
@@ -457,7 +477,9 @@ class AcademyViewModel(
             when (val r = api.lesson(track, course, lessonSlug)) {
                 is ApiResult.Ok -> lesson = r.value
                 is ApiResult.Err -> {
-                    if (r.status == 401 || r.status == 403) {
+                    if (isPaywall(r)) {
+                        paywallSignal = track
+                    } else if (r.status == 401 || r.status == 403) {
                         if (isSignedIn()) return@launch expireSession()
                         // Anonymous and not the course's first
                         // lesson: the server's gate is the
@@ -495,7 +517,10 @@ class AcademyViewModel(
                     onResult(r.value)
                 }
                 is ApiResult.Err -> {
-                    if (r.status == 401 || r.status == 403) {
+                    if (isPaywall(r)) {
+                        paywallSignal = l.track
+                        onResult(null)
+                    } else if (r.status == 401 || r.status == 403) {
                         if (isSignedIn()) {
                             expireSession()
                             onResult(null)
@@ -534,7 +559,10 @@ class AcademyViewModel(
                     }
                 }
                 is ApiResult.Err -> {
-                    if (r.status == 401 || r.status == 403) {
+                    if (isPaywall(r)) {
+                        paywallSignal = track
+                        onResult(false, null)
+                    } else if (r.status == 401 || r.status == 403) {
                         if (isSignedIn()) return@launch expireSession()
                         onResult(false, SIGNIN_REQUIRED)
                     } else {
@@ -587,9 +615,14 @@ class AcademyViewModel(
                     examBlurs = 0
                 }
                 is ApiResult.Err -> {
-                    if (r.status == 401) return@launch expireSession()
-                    examError = r.serverMessage ?: NETWORK_ERROR
-                    if (kind == "final") refreshCooldown(track)
+                    if (isPaywall(r)) {
+                        paywallSignal = track
+                    } else if (r.status == 401) {
+                        return@launch expireSession()
+                    } else {
+                        examError = r.serverMessage ?: NETWORK_ERROR
+                        if (kind == "final") refreshCooldown(track)
+                    }
                 }
             }
             busy = false

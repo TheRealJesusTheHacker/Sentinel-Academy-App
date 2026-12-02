@@ -38,6 +38,7 @@ import net.sentinelsafeguard.academyapp.data.VideoInfo
 import net.sentinelsafeguard.academyapp.data.courseEnterable
 import net.sentinelsafeguard.academyapp.data.finalUnlocked
 import net.sentinelsafeguard.academyapp.data.lessonEnterablePreview
+import net.sentinelsafeguard.academyapp.data.priceLabel
 import net.sentinelsafeguard.academyapp.data.trackProgress
 import net.sentinelsafeguard.academyapp.data.weeklyGoalFraction
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelAmber
@@ -329,8 +330,33 @@ fun TrackRoadScreen(
     onStartFinal: (track: String, mode: String) -> Unit,
     onOpenVideo: (VideoInfo) -> Unit = {},
     onOpenLab: (track: String, course: String) -> Unit = { _, _ -> },
+    onOpenPaywall: (track: String) -> Unit = {},
 ) {
     val track = vm.catalog?.tracks?.firstOrNull { it.slug == trackSlug }
+    // Expert paywall (1.4.0): on a server-locked track every
+    // content tap routes to the paywall instead of a doomed
+    // fetch — the server would 402 it anyway; this states the
+    // gate up front. Videos and labs need no interception: a
+    // locked catalog carries neither playback fields nor lab
+    // steps, so those cards simply never render.
+    val openLessonCb: (String, String, String) -> Unit =
+        if (track?.locked == true) {
+            { _, _, _ -> onOpenPaywall(trackSlug) }
+        } else {
+            onOpenLesson
+        }
+    val startQuizCb: (String, String) -> Unit =
+        if (track?.locked == true) {
+            { _, _ -> onOpenPaywall(trackSlug) }
+        } else {
+            onStartQuiz
+        }
+    val startFinalCb: (String, String) -> Unit =
+        if (track?.locked == true) {
+            { _, _ -> onOpenPaywall(trackSlug) }
+        } else {
+            onStartFinal
+        }
     LaunchedEffect(trackSlug) { vm.refreshCooldown(trackSlug) }
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -361,6 +387,10 @@ fun TrackRoadScreen(
                 color = SentinelMuted,
             )
             Spacer(Modifier.height(16.dp))
+            if (track.locked) {
+                ExpertLockBanner(track, reduced) { onOpenPaywall(track.slug) }
+                Spacer(Modifier.height(16.dp))
+            }
             SectionLabel(stringResource(R.string.road_core))
             Spacer(Modifier.height(10.dp))
         }
@@ -368,7 +398,7 @@ fun TrackRoadScreen(
         val electives = track.courses.filter { it.elective }
         itemsIndexed(core) { _, course ->
             Column {
-                CourseRoadCard(vm, track, course, reduced, onOpenLesson, onStartQuiz)
+                CourseRoadCard(vm, track, course, reduced, openLessonCb, startQuizCb)
                 course.video?.let { video ->
                     Spacer(Modifier.height(12.dp))
                     VideoCard(video, reduced, onOpenVideo)
@@ -378,7 +408,7 @@ fun TrackRoadScreen(
             Spacer(Modifier.height(12.dp))
         }
         item {
-            FinalRoadCard(vm, track, reduced, onStartFinal)
+            FinalRoadCard(vm, track, reduced, startFinalCb)
             Spacer(Modifier.height(16.dp))
         }
         if (electives.isNotEmpty()) {
@@ -388,7 +418,7 @@ fun TrackRoadScreen(
             }
             itemsIndexed(electives) { _, course ->
                 Column {
-                    CourseRoadCard(vm, track, course, reduced, onOpenLesson, onStartQuiz)
+                    CourseRoadCard(vm, track, course, reduced, openLessonCb, startQuizCb)
                     course.video?.let { video ->
                         Spacer(Modifier.height(12.dp))
                         VideoCard(video, reduced, onOpenVideo)
@@ -398,6 +428,40 @@ fun TrackRoadScreen(
                 Spacer(Modifier.height(12.dp))
             }
         }
+    }
+}
+
+/** The road's paywall banner for a server-locked track: the
+ *  gate stated as itself at the top of the road — what it is,
+ *  what it costs (the server's own price, or no figure when
+ *  the payload carried none), and the way to the full
+ *  paywall surface. Entitled callers never see it: their
+ *  catalog says locked=false and this composable is skipped. */
+@Composable
+private fun ExpertLockBanner(track: Track, reduced: Boolean, onOpenPaywall: () -> Unit) {
+    SentinelCard(modifier = Modifier.fillMaxWidth()) {
+        SectionLabel(stringResource(R.string.paywall_title))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.paywall_banner_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelMuted,
+        )
+        priceLabel(track.priceCents)?.let { price ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.paywall_price, price),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton(
+            text = stringResource(R.string.paywall_unlock),
+            reduced = reduced,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onOpenPaywall,
+        )
     }
 }
 

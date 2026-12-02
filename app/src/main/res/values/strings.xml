@@ -258,4 +258,19 @@
     <string name="about_storage_os">Sign-in credentials on this device are protected by the operating system key storage.</string>
     <string name="about_storage_fallback">OS key storage unavailable on this machine — credentials are encrypted with a key stored in a permissions-locked file.</string>
         <string name="settings_language_note">The app follows your device language. Each track teaches in its own language — Spanish tracks are separate tracks on the road.</string>
+
+    <!-- Expert paywall (1.4.0). The price figure is never a
+         string: it arrives in the server payload and is
+         formatted by priceLabel; paywall_price only wraps it. -->
+    <string name="paywall_title">EXPERT — PAID TRACK</string>
+    <string name="paywall_banner_body">The full Expert road is locked for your account. One payment unlocks it for good — no subscription.</string>
+    <string name="paywall_body">Expert is the top track: the full A+, Network+ and Advanced Security road, the hands-on labs, and the final assessment that leads to the Expert certificate. One payment unlocks all of it for your account, permanently. Best Practice stays free.</string>
+    <string name="paywall_includes_title">WHAT EXPERT INCLUDES</string>
+    <string name="paywall_includes_courses">The full A+, Network+ and Advanced Security course map, plus the electives</string>
+    <string name="paywall_includes_labs">Hands-on labs you run on your own devices and accounts</string>
+    <string name="paywall_includes_final">The timed final assessment, drawn from the 250-question bank</string>
+    <string name="paywall_includes_cert">The Expert certificate, publicly verifiable once you pass</string>
+    <string name="paywall_price">One-time payment: %1$s</string>
+    <string name="paywall_unlock">Unlock Expert</string>
+    <string name="paywall_promo_note">Promo code holder? Accounts with the Cyberdogs promo keep full Expert access free, forever — no payment needed. Redeem a code under Settings.</string>
 </resources>

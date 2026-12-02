@@ -11,9 +11,12 @@ package net.sentinelsafeguard.academyapp.data
 //   field — the server strips them and the app never grades
 //   client-side; explanations arrive only inside a /api/app/check
 //   response AFTER the server grades.
-// - Track.access is display-only ("free" on every track today);
-//   there are no price/commerce fields anywhere in this file
-//   because none exist in the contract.
+// - Track.access was display-only while every track was free.
+//   Since 1.4.0 (Expert paywall) the Expert family carries a
+//   real price + per-caller locked state (Track.priceCents /
+//   Track.locked) — the server gates the content itself; these
+//   fields drive the app's paywall surface, never a local
+//   decision about access.
 // ---------------------------------------------------------------------------
 
 data class UserInfo(
@@ -147,8 +150,17 @@ data class Track(
     val pitch: String,
     val pitchLong: String,
     val certName: String,
-    /** Display-only access label ("free" today). Gates nothing. */
+    /** Access label from the server: "free" or "paid" (Expert
+     *  family). Display + routing only — the server enforces. */
     val access: String,
+    /** One-time price in cents for a paid track, from the
+     *  server payload; null on free tracks and on servers that
+     *  predate the paywall. Never invented locally. */
+    val priceCents: Int? = null,
+    /** True when THIS caller may not open the track's content
+     *  (server-computed: promo, paid and grandfathered callers
+     *  get false). Absent on free tracks = false. */
+    val locked: Boolean = false,
     val enrolled: Boolean?,
     val final: FinalInfo?,
     val courses: List<Course>,

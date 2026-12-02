@@ -531,6 +531,10 @@ class AcademyApi(
                 pitchLong = t.optString("pitch_long"),
                 certName = t.optString("cert_name"),
                 access = t.optString("access", "free"),
+                priceCents = if (t.has("price_cents") && !t.isNull("price_cents")) {
+                    t.optInt("price_cents")
+                } else null,
+                locked = t.optBoolean("locked", false),
                 enrolled = enrolled,
                 final = t.optJSONObject("final")?.let {
                     FinalInfo(

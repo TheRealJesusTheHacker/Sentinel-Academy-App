@@ -33,7 +33,9 @@ import net.sentinelsafeguard.academyapp.R
 import net.sentinelsafeguard.academyapp.data.Course
 import net.sentinelsafeguard.academyapp.data.ResumeItem
 import net.sentinelsafeguard.academyapp.data.VideoInfo
+import net.sentinelsafeguard.academyapp.data.EXPERT_UNLOCK_URL
 import net.sentinelsafeguard.academyapp.data.labAllChecked
+import net.sentinelsafeguard.academyapp.data.priceLabel
 import net.sentinelsafeguard.academyapp.data.youtubeWatchUrl
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.academyapp.ui.theme.SentinelGreen
@@ -439,6 +441,98 @@ fun ContinueLearningCard(
                 )
             }
         }
+    }
+}
+
+/** The Expert paywall surface (1.4.0): where every locked
+ *  tap and every server paywall refusal lands. It states the
+ *  deal plainly — what Expert includes, the one-time price
+ *  the server named (or no figure when it named none), and
+ *  the promo exemption — and its one action hands the
+ *  server's own unlock page to the system browser: checkout
+ *  is external by design (a direct APK, not a Play listing),
+ *  and the web page carries the signed-in session, the live
+ *  price and the honest checkout state. */
+@Composable
+fun ExpertPaywallScreen(
+    vm: AcademyViewModel,
+    trackSlug: String,
+    reduced: Boolean,
+    onBack: () -> Unit,
+) {
+    val track = vm.catalog?.tracks?.firstOrNull { it.slug == trackSlug }
+    val openUrl = rememberUrlOpener()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+    ) {
+        GhostButton(stringResource(R.string.common_back), onClick = onBack, reduced = reduced)
+        Spacer(Modifier.height(16.dp))
+        if (track == null) {
+            if (vm.catalogFailed) {
+                ErrorLine(stringResource(R.string.error_network))
+            } else {
+                LoadingBlock()
+            }
+            return@Column
+        }
+        SectionLabel(stringResource(R.string.paywall_title))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = track.name,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.paywall_body),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(18.dp))
+        SectionLabel(stringResource(R.string.paywall_includes_title))
+        Spacer(Modifier.height(8.dp))
+        listOf(
+            R.string.paywall_includes_courses,
+            R.string.paywall_includes_labs,
+            R.string.paywall_includes_final,
+            R.string.paywall_includes_cert,
+        ).forEach { res ->
+            Row(verticalAlignment = Alignment.Top) {
+                DrawnTick(modifier = Modifier.size(18.dp), playKey = 1, reduced = reduced)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(res),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        priceLabel(track.priceCents)?.let { price ->
+            Text(
+                text = stringResource(R.string.paywall_price, price),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        PrimaryButton(
+            text = stringResource(R.string.paywall_unlock),
+            reduced = reduced,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { openUrl(EXPERT_UNLOCK_URL) },
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = stringResource(R.string.paywall_promo_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = SentinelMuted,
+        )
     }
 }
 

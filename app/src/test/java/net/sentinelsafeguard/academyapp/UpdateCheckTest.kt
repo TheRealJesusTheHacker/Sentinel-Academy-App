@@ -10,7 +10,7 @@ import org.junit.Test
  *  honest verdicts — newer by versionCode only, no signal
  *  whenever either side's code is missing (the desktop case),
  *  never a guess. The fixture feed tracks the current release
- *  (1.3.0 / versionCode 10). */
+ *  (1.4.0 / versionCode 11). */
 class UpdateCheckTest {
 
     private val feed = """
@@ -21,10 +21,10 @@ class UpdateCheckTest {
             "academy": {
               "name": "Sentinel Academy App",
               "package": "net.sentinelsafeguard.academyapp",
-              "versionName": "1.3.0",
-              "versionCode": 10,
-              "notes": "Native video player.",
-              "date": "2026-12-01"
+              "versionName": "1.4.0",
+              "versionCode": 11,
+              "notes": "Expert paywall.",
+              "date": "2026-12-02"
             }
           }
         }
@@ -33,36 +33,36 @@ class UpdateCheckTest {
     @Test
     fun parsesTheAcademyEntry() {
         val entry = UpdateCheck.parseFeed(feed)
-        assertEquals("1.3.0", entry?.versionName)
-        assertEquals(10L, entry?.versionCode)
+        assertEquals("1.4.0", entry?.versionName)
+        assertEquals(11L, entry?.versionCode)
         assertEquals("https://sentinelsafeguard.net/products", entry?.productsPage)
     }
 
     @Test
     fun newerFeedCodeIsAvailable() {
-        val result = UpdateCheck.evaluate(UpdateCheck.parseFeed(feed), myVersionCode = 9L)
+        val result = UpdateCheck.evaluate(UpdateCheck.parseFeed(feed), myVersionCode = 10L)
         assertTrue(result is UpdateCheck.Result.Available)
-        assertEquals("1.3.0", (result as UpdateCheck.Result.Available).versionName)
+        assertEquals("1.4.0", (result as UpdateCheck.Result.Available).versionName)
     }
 
     @Test
     fun sameOrOlderFeedCodeIsCurrent() {
         assertEquals(
             UpdateCheck.Result.Current,
-            UpdateCheck.evaluate(UpdateCheck.parseFeed(feed), myVersionCode = 10L),
+            UpdateCheck.evaluate(UpdateCheck.parseFeed(feed), myVersionCode = 11L),
         )
         assertEquals(
             UpdateCheck.Result.Current,
-            UpdateCheck.evaluate(UpdateCheck.parseFeed(feed), myVersionCode = 11L),
+            UpdateCheck.evaluate(UpdateCheck.parseFeed(feed), myVersionCode = 12L),
         )
     }
 
     @Test
     fun nullFeedCodeIsNoSignal() {
-        val nullCode = feed.replace("\"versionCode\": 10", "\"versionCode\": null")
+        val nullCode = feed.replace("\"versionCode\": 11", "\"versionCode\": null")
         assertEquals(
             UpdateCheck.Result.NoSignal,
-            UpdateCheck.evaluate(UpdateCheck.parseFeed(nullCode), myVersionCode = 9L),
+            UpdateCheck.evaluate(UpdateCheck.parseFeed(nullCode), myVersionCode = 10L),
         )
     }
 

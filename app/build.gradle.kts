@@ -130,8 +130,8 @@ android {
         //     PIN — except during a live exam paper, which
         //     re-locks immediately as always. Desktop twin:
         //     1.0.6 (its pane hands off the MP4 stream).
-        versionCode = 10
-        versionName = "1.3.0"
+        versionCode = 11
+        versionName = "1.4.0"
     }
 
     signingConfigs {

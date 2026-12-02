@@ -172,7 +172,7 @@ fun rememberAcademyViewModel(): AcademyViewModel {
         AcademyViewModel(
             store = DesktopStore(),
             catalogCacheDir = File(DesktopStore.configDir(), "catalog_cache"),
-            userAgent = "SentinelAcademyApp/1.0.6 (Desktop)",
+            userAgent = "SentinelAcademyApp/1.0.7 (Desktop)",
         )
     }
     DisposableEffect(vm) {
@@ -182,7 +182,7 @@ fun rememberAcademyViewModel(): AcademyViewModel {
 }
 
 @Composable
-fun appVersionName(): String = "1.0.6"
+fun appVersionName(): String = "1.0.7"
 
 /** Desktop twin of the update-check seam (1.0.4+): the feed
  *  carries Android editions only, so there is no honest code

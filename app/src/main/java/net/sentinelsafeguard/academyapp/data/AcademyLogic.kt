@@ -393,6 +393,46 @@ fun posterUrlFor(video: VideoInfo): String? {
     return (src.substring(0, cut + 1) + "poster.jpg").takeIf { streamUrlAllowed(it) }
 }
 
+// ---------------------------------------------------------------------------
+// Expert paywall (1.4.0): the pure halves of the paid-track
+// surface. The server computes entitlement and gates every
+// byte of Expert content itself (402 + {"error":
+// "expert_locked"} on the gated endpoints; "locked" +
+// "price_cents" on the catalog's Expert tracks). These
+// functions only decide how the app PRESENTS that state:
+// the price label, whether a refusal is a paywall refusal,
+// and where the Unlock button goes. Checkout is external by
+// design — the app is a direct APK, not a Play listing — so
+// the button hands the server's own unlock page to the
+// system browser, signed-in session and all.
+// ---------------------------------------------------------------------------
+
+/** The one unlock destination: the server's sales/checkout
+ *  page on our own academy host. A constant, not server
+ *  input — a payload can name a price, never a destination. */
+const val EXPERT_UNLOCK_URL: String =
+    "https://academy.sentinelsafeguard.net/expert/unlock"
+
+/** True when a failed call is the server's paywall refusal
+ *  (HTTP 402, or the machine error "expert_locked" at any
+ *  status). The screens route exactly these to the paywall —
+ *  every other failure keeps its existing error surface. */
+fun isPaywallRefusal(status: Int, error: String?): Boolean =
+    status == 402 || error == "expert_locked"
+
+/** The one-time price as a label: whole dollars without
+ *  decimals ("$99"), cents otherwise ("$99.50"). Null when
+ *  the payload carried no price — the paywall then shows no
+ *  figure at all rather than an invented one. Manual
+ *  formatting: no locale can turn this into "99,00 €". */
+fun priceLabel(cents: Int?): String? {
+    if (cents == null || cents < 0) return null
+    val dollars = cents / 100
+    val rest = cents % 100
+    return if (rest == 0) "\$" + dollars
+    else "\$" + dollars + "." + rest.toString().padStart(2, '0')
+}
+
 /** Catalog/lesson `video` object -> the model. Requires a
  *  well-formed id and a title; series/episode default honestly
  *  (empty series, episode 0 = "no episode number shown"). The

@@ -67,6 +67,7 @@ private sealed interface Detail {
     data class Exam(val track: String, val kind: String, val course: String?, val mode: String?) : Detail
     data class Lab(val track: String, val course: String) : Detail
     data class Video(val video: net.sentinelsafeguard.academyapp.data.VideoInfo) : Detail
+    data class Paywall(val trackSlug: String) : Detail
 }
 
 @Composable
@@ -112,10 +113,21 @@ fun AppRoot() {
         }
     }
 
+    // Expert paywall (1.4.0): a server paywall refusal anywhere
+    // (lesson, check, paper, lab) routes here — the paywall
+    // surface for that track, never a raw error or a dead end.
+    LaunchedEffect(vm.paywallSignal) {
+        vm.paywallSignal?.let { slug ->
+            detail = Detail.Paywall(slug)
+            vm.clearPaywallSignal()
+        }
+    }
+
     PlatformBackHandler(enabled = detail != null) {
         detail = when (val d = detail) {
             is Detail.Lesson -> Detail.Road(d.track)
             is Detail.Lab -> Detail.Road(d.track)
+            is Detail.Paywall -> Detail.Road(d.trackSlug)
             is Detail.Video -> videoReturn
             is Detail.Exam -> {
                 vm.clearExam()
@@ -180,6 +192,13 @@ fun AppRoot() {
                                 onStartFinal = { _, _ -> requireSignIn() },
                                 onOpenVideo = openVideo,
                                 onOpenLab = { t, c -> detail = Detail.Lab(t, c) },
+                                onOpenPaywall = { t -> detail = Detail.Paywall(t) },
+                            )
+                            is Detail.Paywall -> ExpertPaywallScreen(
+                                vm = vm,
+                                trackSlug = d.trackSlug,
+                                reduced = reduced,
+                                onBack = { detail = Detail.Road(d.trackSlug) },
                             )
                             is Detail.Lesson -> LessonScreen(
                                 vm = vm,
@@ -238,6 +257,13 @@ fun AppRoot() {
                                 },
                                 onOpenVideo = openVideo,
                                 onOpenLab = { t, c -> detail = Detail.Lab(t, c) },
+                                onOpenPaywall = { t -> detail = Detail.Paywall(t) },
+                            )
+                            is Detail.Paywall -> ExpertPaywallScreen(
+                                vm = vm,
+                                trackSlug = d.trackSlug,
+                                reduced = reduced,
+                                onBack = { detail = Detail.Road(d.trackSlug) },
                             )
                             is Detail.Lesson -> LessonScreen(
                                 vm = vm,
