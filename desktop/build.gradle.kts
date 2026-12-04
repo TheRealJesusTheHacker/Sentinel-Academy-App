@@ -41,6 +41,7 @@ val sharedUiAndData = listOf(
     "ui/LessonScreen.kt",
     "ui/Motion.kt",
     "ui/MotionLogic.kt",
+    "ui/PlayerFullscreenLogic.kt",
     "ui/theme/Theme.kt",
 )
 

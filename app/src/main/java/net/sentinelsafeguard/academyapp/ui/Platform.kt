@@ -1,8 +1,12 @@
 package net.sentinelsafeguard.academyapp.ui
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -39,10 +43,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
@@ -124,15 +132,35 @@ fun painterResource(id: Int): Painter = AndroidPainterResource(id)
 // ---------------------------------------------------------------------------
 
 @Composable
-fun VideoPlayerPane(video: net.sentinelsafeguard.academyapp.data.VideoInfo, modifier: Modifier = Modifier) {
+fun VideoPlayerPane(
+    video: net.sentinelsafeguard.academyapp.data.VideoInfo,
+    modifier: Modifier = Modifier,
+    // Fullscreen (1.5.1): the shared screen's state machine
+    // (PlayerFullscreenLogic) owns the decision; this pane
+    // only renders it. [fullscreen] drops the 16:9 box so the
+    // surface fills the screen (PlayerView letterboxes the
+    // picture itself), and [onToggleFullscreen] wires the
+    // controller's fullscreen button — Media3 shows the
+    // button only when a click listener is set, and its icon
+    // is kept truthful by setFullscreenButtonState in the
+    // view update below. The player instance is untouched by
+    // either change: same player, same position, new bounds.
+    fullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
+) {
     // The pane is a 16:9 box by construction (layout fit,
     // 1.2.1): full width, height derived from the ratio —
     // never a fixed height and never unbounded, whatever the
     // call site passes. A caller-supplied aspectRatio in
     // [modifier] states the same ratio and composes harmlessly.
-    val paneModifier = modifier
-        .fillMaxWidth()
-        .aspectRatio(16f / 9f)
+    // Fullscreen is the one exception: the box is the screen.
+    val paneModifier = if (fullscreen) {
+        modifier.fillMaxSize()
+    } else {
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+    }
     val context0 = LocalContext.current
     // Offline first (1.5.0): a completed download of this video
     // leads the source order (playbackOrderFor — the downloaded
@@ -245,10 +273,23 @@ fun VideoPlayerPane(video: net.sentinelsafeguard.academyapp.data.VideoInfo, modi
                 androidx.media3.ui.PlayerView(ctx).apply {
                     useController = true
                     this.player = player
+                    if (onToggleFullscreen != null) {
+                        // The tap is reported to the shared
+                        // screen's state machine, which owns
+                        // the enter/exit decision (and the
+                        // landscape hold that goes with a
+                        // manual entry); the button's own
+                        // requested-state argument is not the
+                        // authority.
+                        setFullscreenButtonClickListener {
+                            onToggleFullscreen()
+                        }
+                    }
                 }
             },
             update = { view ->
                 if (view.player !== player) view.player = player
+                view.setFullscreenButtonState(fullscreen)
             },
         )
         if (!firstFrame) {
@@ -563,6 +604,79 @@ fun rememberReducedMotion(): Boolean {
 @Composable
 fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
     AndroidBackHandler(enabled = enabled, onBack = onBack)
+}
+
+// ---------------------------------------------------------------------------
+// Player orientation + display seams (1.5.1) — the platform
+// half of PlayerFullscreenLogic. The shared video screen reads
+// the orientation and states the display it wants; everything
+// window-shaped happens here. The desktop twins are an honest
+// false and a no-op: a desktop window's shape is the user's
+// own, and its chrome is the window frame.
+// ---------------------------------------------------------------------------
+
+/** True when the current configuration is landscape. Reads
+ *  the composition's configuration, so a rotation the activity
+ *  handled itself (manifest configChanges) recomposes the
+ *  caller with the new answer — no recreation, no state loss. */
+@Composable
+fun rememberIsLandscape(): Boolean =
+    LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+/** The video screen's display requests, applied to the
+ *  activity window:
+ *  - [fullscreen]: the system bars hide (immersive; a swipe
+ *    brings them back transiently) and return on exit.
+ *  - [holdLandscape]: the activity is asked to hold landscape
+ *    (a manual fullscreen entry on a rotation-locked device);
+ *    released the moment the state clears.
+ *  Leaving the video screen releases both, unconditionally:
+ *  the app never keeps a hold it took for the player. */
+@Composable
+fun PlatformPlayerDisplayEffects(fullscreen: Boolean, holdLandscape: Boolean) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    LaunchedEffect(activity, fullscreen, holdLandscape) {
+        if (activity == null) return@LaunchedEffect
+        activity.requestedOrientation = if (holdLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        val controller = WindowCompat.getInsetsController(
+            activity.window, activity.window.decorView,
+        )
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (fullscreen) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            if (activity != null) {
+                activity.requestedOrientation =
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                WindowCompat.getInsetsController(
+                    activity.window, activity.window.decorView,
+                ).show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+}
+
+/** The hosting activity behind a context, or null when the
+ *  context chain has none (a preview, a dialog on a service
+ *  context) — the display effects simply do not apply there. */
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }
 
 /** Lifecycle law: ON_STOP during a live exam paper increments the

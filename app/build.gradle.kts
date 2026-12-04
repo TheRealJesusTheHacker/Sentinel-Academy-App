@@ -155,8 +155,8 @@ android {
         //     download machinery rides the Media3 1.5.1 modules
         //     already pinned (exoplayer / datasource /
         //     database); verification metadata untouched.
-        versionCode = 12
-        versionName = "1.5.0"
+        versionCode = 13
+        versionName = "1.5.1"
     }
 
     signingConfigs {

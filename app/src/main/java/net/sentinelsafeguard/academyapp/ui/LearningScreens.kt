@@ -21,13 +21,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import net.sentinelsafeguard.academyapp.R
 import net.sentinelsafeguard.academyapp.data.Course
@@ -119,60 +122,118 @@ fun VideoCard(
 @Composable
 fun VideoPlayerScreen(video: VideoInfo, reduced: Boolean, onBack: () -> Unit) {
     val openUrl = rememberUrlOpener()
+    // Fullscreen law (1.5.1): the state machine in
+    // PlayerFullscreenLogic decides the pane's shape — the
+    // device turning sideways enters fullscreen IN PLACE, the
+    // player controller's button toggles it by hand (for
+    // rotation-locked devices), and Back in fullscreen exits
+    // to the inline pane instead of leaving the lesson. The
+    // composition below never changes SHAPE across the toggle:
+    // same children in the same order, only modifier values
+    // and the header/footer blocks' visibility differ — so
+    // the pane never leaves its slot and the player instance
+    // inside it (with its position) is never recreated by a
+    // rotation or a fullscreen change.
+    var fs by remember(video) { mutableStateOf(PlayerFullscreenState()) }
+    val isLandscape = rememberIsLandscape()
+    LaunchedEffect(isLandscape) {
+        fs = playerFullscreenOnOrientation(fs, isLandscape)
+    }
+    PlatformPlayerDisplayEffects(
+        fullscreen = fs.fullscreen,
+        holdLandscape = fs.orientationRequest == PlayerOrientationRequest.LANDSCAPE,
+    )
+    PlatformBackHandler(enabled = fs.fullscreen) {
+        playerFullscreenOnBack(fs, isLandscape)?.let { fs = it }
+    }
+    val chromeHidden = fs.fullscreen
+    val scrollState = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                if (chromeHidden) Color.Black
+                else MaterialTheme.colorScheme.background
+            )
             // Scrollable (layout fit, 1.2.1): on a short
             // viewport (landscape, split-screen, 1.3x font
             // scale) the title + 16:9 pane can exceed the
             // height; the pane must stay reachable, not clip.
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-    ) {
-        GhostButton(stringResource(R.string.common_back), onClick = onBack, reduced = reduced)
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = video.title,
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        if (video.series.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (video.episode > 0) {
-                    stringResource(R.string.video_episode, video.series, video.episode)
-                } else {
-                    video.series
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = SentinelMuted,
+            // Fullscreen drops the scroll: the pane IS the
+            // viewport there.
+            .then(
+                if (chromeHidden) Modifier
+                else Modifier.verticalScroll(scrollState)
             )
+            .padding(if (chromeHidden) 0.dp else 20.dp),
+    ) {
+        Column(
+            modifier = if (chromeHidden) {
+                Modifier.height(0.dp).alpha(0f)
+            } else {
+                Modifier
+            },
+        ) {
+            GhostButton(stringResource(R.string.common_back), onClick = onBack, reduced = reduced)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = video.title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            if (video.series.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (video.episode > 0) {
+                        stringResource(R.string.video_episode, video.series, video.episode)
+                    } else {
+                        video.series
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelMuted,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
         }
-        Spacer(Modifier.height(16.dp))
         VideoPlayerPane(
             video = video,
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            modifier = if (chromeHidden) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+            },
+            fullscreen = chromeHidden,
+            onToggleFullscreen = {
+                fs = playerFullscreenOnToggle(fs, isLandscape)
+            },
         )
-        // "Open on YouTube" (1.2.2, mirror parity; since 1.3.0
-        // the SECONDARY affordance): playback is native now,
-        // but the button stays under the pane on BOTH surfaces
-        // as the standing escape — the only affordance for a
-        // video with no first-party stream, and the way out
-        // when native playback fails. Wired through the
-        // platform URL opener (Android: ACTION_VIEW; desktop:
-        // the system browser). The URL comes from
-        // youtubeWatchUrl — a malformed id shows no button
-        // rather than a URL built from unvalidated input.
-        val watchUrl = youtubeWatchUrl(video.id)
-        if (watchUrl != null) {
-            Spacer(Modifier.height(16.dp))
-            GhostButton(
-                text = stringResource(R.string.video_open_external),
-                onClick = { openUrl(watchUrl) },
-                modifier = Modifier.fillMaxWidth(),
-                reduced = reduced,
-            )
+        Column(
+            modifier = if (chromeHidden) {
+                Modifier.height(0.dp).alpha(0f)
+            } else {
+                Modifier
+            },
+        ) {
+            // "Open on YouTube" (1.2.2, mirror parity; since 1.3.0
+            // the SECONDARY affordance): playback is native now,
+            // but the button stays under the pane on BOTH surfaces
+            // as the standing escape — the only affordance for a
+            // video with no first-party stream, and the way out
+            // when native playback fails. Wired through the
+            // platform URL opener (Android: ACTION_VIEW; desktop:
+            // the system browser). The URL comes from
+            // youtubeWatchUrl — a malformed id shows no button
+            // rather than a URL built from unvalidated input.
+            val watchUrl = youtubeWatchUrl(video.id)
+            if (watchUrl != null) {
+                Spacer(Modifier.height(16.dp))
+                GhostButton(
+                    text = stringResource(R.string.video_open_external),
+                    onClick = { openUrl(watchUrl) },
+                    modifier = Modifier.fillMaxWidth(),
+                    reduced = reduced,
+                )
+            }
         }
     }
 }

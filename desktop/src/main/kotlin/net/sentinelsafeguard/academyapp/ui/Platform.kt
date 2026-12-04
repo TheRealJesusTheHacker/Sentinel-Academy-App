@@ -102,6 +102,22 @@ fun rememberReducedMotion(): Boolean = MotionPrefs.enabled
 fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
 }
 
+/** Player orientation seams (1.5.1), desktop twins: a desktop
+ *  window is never "rotated to landscape" — its shape is the
+ *  user's own — so the orientation reads false and the shared
+ *  video screen's fullscreen state machine simply never
+ *  engages here. Playback on desktop is the system-player
+ *  handoff below, whose window the user sizes as they like. */
+@Composable
+fun rememberIsLandscape(): Boolean = false
+
+/** Desktop twin of the player display effects: no system bars
+ *  to hide and no orientation to hold — the window frame is
+ *  the chrome. Honest no-op. */
+@Composable
+fun PlatformPlayerDisplayEffects(fullscreen: Boolean, holdLandscape: Boolean) {
+}
+
 /** Window-focus twin of the Android lifecycle law: losing window
  *  focus during a live paper counts as a backgrounding (the
  *  score call's honest `blurs`); regaining focus runs the lock
@@ -134,7 +150,17 @@ fun PlatformLifecycleEffects(vm: AcademyViewModel) {
  *  also carries its own "Open on YouTube" button under the
  *  pane on both surfaces — the standing external escape. */
 @Composable
-fun VideoPlayerPane(video: VideoInfo, modifier: Modifier = Modifier) {
+fun VideoPlayerPane(
+    video: VideoInfo,
+    modifier: Modifier = Modifier,
+    // Fullscreen (1.5.1): accepted for signature parity with
+    // the Android pane and deliberately unused — desktop
+    // playback is a handoff to the system player, whose own
+    // window carries its own fullscreen. Nothing here
+    // pretends otherwise.
+    fullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
+) {
     val openUrl = rememberUrlOpener()
     Column(modifier = modifier) {
         val mp4 = video.streamMp4Url

@@ -38,8 +38,20 @@
         android:theme="@style/Theme.SentinelAcademyApp"
         android:usesCleartextTraffic="false">
 
+        <!-- configChanges (1.5.1): the activity handles
+             rotation and window-size changes itself instead of
+             being destroyed and recreated. Recreation reset
+             every piece of remember-held state — the learner
+             turning the phone sideways mid-video landed back
+             on Home with the player gone. Handling the change
+             keeps the whole composition (navigation, player
+             instance, playback position) alive across the
+             turn; Compose recomposes against the new
+             configuration and the player goes fullscreen in
+             place (ui/PlayerFullscreenLogic.kt). -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
