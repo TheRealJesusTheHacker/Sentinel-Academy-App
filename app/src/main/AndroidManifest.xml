@@ -16,6 +16,16 @@
     <uses-permission
         android:name="android.permission.USE_FINGERPRINT"
         android:maxSdkVersion="27" />
+    <!-- 1.5.0: the two foreground-service permissions exist for
+         exactly one purpose — the Media3 download service that
+         fetches course videos for offline study
+         (data/DownloadsEngine.kt). FOREGROUND_SERVICE is the
+         base grant; FOREGROUND_SERVICE_DATA_SYNC is the
+         Android 14+ type grant for the dataSync service type
+         declared below. Both are normal permissions: no runtime
+         request exists for them. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
         android:name=".AcademyApplication"
@@ -36,5 +46,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Offline downloads (1.5.0): Media3's DownloadService
+             host. Not exported — only this app starts it (the
+             engine's send* helpers). The RESTART intent filter
+             is Media3's documented shape: it lets the service
+             restart itself to resume unfinished downloads after
+             the process dies. -->
+        <service
+            android:name=".data.AcademyDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync">
+            <intent-filter>
+                <action android:name="androidx.media3.exoplayer.downloadService.action.RESTART" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

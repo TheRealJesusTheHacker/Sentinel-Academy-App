@@ -56,6 +56,7 @@ class AcademyApi(
     private val catalogCache: CatalogCache? = null,
     private val baseUrl: String = BASE_URL,
     private val userAgent: String = "SentinelAcademyApp (Desktop)",
+    private val lessonCache: LessonCache? = null,
 ) {
     private data class Raw(
         val status: Int,
@@ -127,6 +128,7 @@ class AcademyApi(
         path: String,
         body: JSONObject? = null,
         auth: Boolean = true,
+        rawSink: ((String) -> Unit)? = null,
         parse: (JSONObject) -> T,
     ): ApiResult<T> = withContext(Dispatchers.IO) {
         // One retry for a GET whose transport dropped mid-body
@@ -148,6 +150,10 @@ class AcademyApi(
         }
         val json = raw.json
         if (raw.status in 200..299 && json != null) {
+            // The raw-body sink (lesson cache, 1.5.0) sees the
+            // exact bytes the server sent, before parsing — a
+            // body that parses is a body worth keeping verbatim.
+            if (rawSink != null) runCatching { rawSink(raw.text) }
             runCatching { ApiResult.Ok(parse(json), raw.status) }
                 .getOrElse { ApiResult.Err(raw.status, null, body = json) }
         } else {
@@ -324,9 +330,32 @@ class AcademyApi(
         )
     }
 
+    /** One lesson, with the offline cache (1.5.0): a successful
+     *  fetch stores its exact body in the LessonCache; a fetch
+     *  that produced NO answer at all (transport failure) falls
+     *  back to the stored body under lessonUseCached — any real
+     *  HTTP answer, the 402 paywall refusal included, is
+     *  returned as itself and the cache is never consulted. A
+     *  stored body that no longer parses is deleted and the
+     *  original failure stands (parse-or-drop). */
     suspend fun lesson(track: String, course: String, lesson: String): ApiResult<LessonPayload> {
         val q = "track=${enc(track)}&course=${enc(course)}&lesson=${enc(lesson)}"
-        return call("GET", "/api/app/lesson?$q") { parseLesson(it) }
+        val id = lessonIdFor(track, course, lesson)
+        val result = call(
+            "GET", "/api/app/lesson?$q",
+            rawSink = { body -> lessonCache?.let { runCatching { it.store(id, body) } } },
+        ) { parseLesson(it) }
+        if (result is ApiResult.Err && lessonCache != null &&
+            lessonUseCached(result.status, hasCached = true)
+        ) {
+            val cached = lessonCache.load(id)
+            if (cached != null) {
+                val parsed = runCatching { parseLesson(JSONObject(cached)) }.getOrNull()
+                if (parsed != null) return ApiResult.Ok(parsed, result.status)
+                lessonCache.delete(id)
+            }
+        }
+        return result
     }
 
     suspend fun streaks(): ApiResult<Streaks> = call("GET", "/api/app/streaks") {

@@ -142,9 +142,23 @@ private fun LessonBody(
         }
         // Lesson video (2026-12-01): when the payload carries
         // one, the card sits with the lesson it belongs to.
+        // Offline downloads (1.5.0): the download control rides
+        // the same card; entitlement is read from the catalog's
+        // track entry — unknown track (catalog not loaded) means
+        // no offer, never a guessed one.
         lesson.video?.let { video ->
             Spacer(Modifier.height(14.dp))
-            VideoCard(video, reduced, onOpenVideo)
+            val track = vm.catalog?.tracks?.firstOrNull { it.slug == lesson.track }
+            VideoCard(
+                video, reduced, onOpenVideo,
+                downloadTrack = lesson.track,
+                downloadCourse = lesson.courseSlug,
+                downloadCourseTitle = lesson.courseTitle,
+                downloadPermitted = track?.let {
+                    net.sentinelsafeguard.academyapp.data
+                        .downloadPermitted(it.access, it.locked)
+                } ?: false,
+            )
         }
         Spacer(Modifier.height(10.dp))
         lesson.blocks.forEach { block -> BlockView(block) }

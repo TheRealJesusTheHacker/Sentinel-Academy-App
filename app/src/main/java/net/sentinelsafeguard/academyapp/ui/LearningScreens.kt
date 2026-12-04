@@ -60,7 +60,21 @@ import net.sentinelsafeguard.academyapp.ui.theme.SentinelMuted
 // ---------------------------------------------------------------------------
 
 @Composable
-fun VideoCard(video: VideoInfo, reduced: Boolean, onWatch: (VideoInfo) -> Unit) {
+fun VideoCard(
+    video: VideoInfo,
+    reduced: Boolean,
+    onWatch: (VideoInfo) -> Unit,
+    // Offline downloads (1.5.0): when a call site supplies the
+    // course context, the platform download control renders
+    // under the Watch button (Android: the real control;
+    // desktop: the honest note). [downloadPermitted] is the
+    // pure entitlement rule applied by the call site, which is
+    // where the track's access/locked facts live.
+    downloadTrack: String? = null,
+    downloadCourse: String? = null,
+    downloadCourseTitle: String = "",
+    downloadPermitted: Boolean = false,
+) {
     SentinelCard(modifier = Modifier.fillMaxWidth()) {
         SectionLabel(stringResource(R.string.video_section))
         Spacer(Modifier.height(8.dp))
@@ -88,6 +102,17 @@ fun VideoCard(video: VideoInfo, reduced: Boolean, onWatch: (VideoInfo) -> Unit) 
             modifier = Modifier.fillMaxWidth(),
             onClick = { onWatch(video) },
         )
+        if (downloadTrack != null && downloadCourse != null) {
+            Spacer(Modifier.height(10.dp))
+            VideoDownloadControl(
+                video = video,
+                trackSlug = downloadTrack,
+                courseSlug = downloadCourse,
+                courseTitle = downloadCourseTitle,
+                permitted = downloadPermitted,
+                reduced = reduced,
+            )
+        }
     }
 }
 

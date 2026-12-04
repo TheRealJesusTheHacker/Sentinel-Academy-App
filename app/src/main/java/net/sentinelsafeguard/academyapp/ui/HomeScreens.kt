@@ -401,7 +401,14 @@ fun TrackRoadScreen(
                 CourseRoadCard(vm, track, course, reduced, openLessonCb, startQuizCb)
                 course.video?.let { video ->
                     Spacer(Modifier.height(12.dp))
-                    VideoCard(video, reduced, onOpenVideo)
+                    VideoCard(
+                        video, reduced, onOpenVideo,
+                        downloadTrack = track.slug,
+                        downloadCourse = course.slug,
+                        downloadCourseTitle = course.title,
+                        downloadPermitted = net.sentinelsafeguard.academyapp.data
+                            .downloadPermitted(track.access, track.locked),
+                    )
                 }
                 LabRoadSection(course, reduced) { onOpenLab(track.slug, course.slug) }
             }
@@ -421,7 +428,14 @@ fun TrackRoadScreen(
                     CourseRoadCard(vm, track, course, reduced, openLessonCb, startQuizCb)
                     course.video?.let { video ->
                         Spacer(Modifier.height(12.dp))
-                        VideoCard(video, reduced, onOpenVideo)
+                        VideoCard(
+                            video, reduced, onOpenVideo,
+                            downloadTrack = track.slug,
+                            downloadCourse = course.slug,
+                            downloadCourseTitle = course.title,
+                            downloadPermitted = net.sentinelsafeguard.academyapp.data
+                                .downloadPermitted(track.access, track.locked),
+                        )
                     }
                     LabRoadSection(course, reduced) { onOpenLab(track.slug, course.slug) }
                 }

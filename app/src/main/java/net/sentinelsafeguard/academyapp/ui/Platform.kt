@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -131,8 +133,17 @@ fun VideoPlayerPane(video: net.sentinelsafeguard.academyapp.data.VideoInfo, modi
     val paneModifier = modifier
         .fillMaxWidth()
         .aspectRatio(16f / 9f)
-    val sources = remember(video) {
-        net.sentinelsafeguard.academyapp.data.playbackSources(video)
+    val context0 = LocalContext.current
+    // Offline first (1.5.0): a completed download of this video
+    // leads the source order (playbackOrderFor — the downloaded
+    // copy plays from the device; the streaming sources remain
+    // as fallbacks). The engine lookup is a local index read.
+    val downloadedSource = remember(video) {
+        net.sentinelsafeguard.academyapp.data.DownloadsEngine.init(context0)
+        net.sentinelsafeguard.academyapp.data.DownloadsEngine.downloadedSourceFor(video)
+    }
+    val sources = remember(video, downloadedSource) {
+        net.sentinelsafeguard.academyapp.data.playbackOrderFor(video, downloadedSource)
     }
     if (sources.isEmpty()) {
         // No first-party stream: nothing native to play. The
@@ -174,7 +185,21 @@ fun VideoPlayerPane(video: net.sentinelsafeguard.academyapp.data.VideoInfo, modi
     val sourceUrl = sources[attempt]
     var firstFrame by remember(video, attempt) { mutableStateOf(false) }
     val player = remember(video, attempt) {
-        androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
+        // The media-source factory reads through the download
+        // cache (read-only CacheDataSource, DownloadsEngine):
+        // downloaded bytes serve playback — the downloaded
+        // source AND any downloaded HLS segments — and anything
+        // not cached streams from upstream without being
+        // written back.
+        val mediaSourceFactory =
+            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
+                .setDataSourceFactory(
+                    net.sentinelsafeguard.academyapp.data.DownloadsEngine
+                        .playbackDataSourceFactory(context),
+                )
+        androidx.media3.exoplayer.ExoPlayer.Builder(context)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build().apply {
             setMediaItem(androidx.media3.common.MediaItem.fromUri(sourceUrl))
             addListener(object : androidx.media3.common.Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -265,6 +290,248 @@ private fun VideoPoster(url: String?, modifier: Modifier = Modifier) {
         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
         modifier = modifier,
     )
+}
+
+// ---------------------------------------------------------------------------
+// Offline downloads (1.5.0) — the Android seam implementations.
+//
+// The shared VideoCard renders VideoDownloadControl under its
+// Watch button whenever a call site supplies the course
+// context; the shared Settings screen renders
+// DownloadsSettingsSection above the platform extras. All
+// decisions come from the pure rules (downloadPermitted was
+// applied by the call site; downloadSourceFor picks the URL);
+// the state comes from DownloadsEngine's observable index.
+// The desktop twins render the honest note instead: downloads
+// are an Android capability (Media3 has no desktop twin in the
+// pinned graph), and desktop playback stays the stream /
+// system-player handoff it has always been.
+// ---------------------------------------------------------------------------
+
+@Composable
+fun VideoDownloadControl(
+    video: net.sentinelsafeguard.academyapp.data.VideoInfo,
+    trackSlug: String,
+    courseSlug: String,
+    courseTitle: String,
+    permitted: Boolean,
+    reduced: Boolean,
+) {
+    // Not entitled (a locked paid track) or nothing first-party
+    // to fetch: no control. The road's lock banner and the
+    // paywall already state the gate; a dead download button
+    // would only repeat it worse.
+    if (!permitted) return
+    remember(video) {
+        net.sentinelsafeguard.academyapp.data.downloadSourceFor(video)
+    } ?: return
+    val context = LocalContext.current
+    remember { net.sentinelsafeguard.academyapp.data.DownloadsEngine.init(context) }
+    // Reading revision subscribes this control to the engine's
+    // changes (download callbacks + the active-download poll).
+    val revision = net.sentinelsafeguard.academyapp.data.DownloadsEngine.revision
+    val entry = remember(revision, video.id) {
+        net.sentinelsafeguard.academyapp.data.DownloadsEngine.snapshot()
+            .firstOrNull { it.ref.videoId == video.id }
+    }
+    val ref = net.sentinelsafeguard.academyapp.data.DownloadRef(
+        track = trackSlug, course = courseSlug, courseTitle = courseTitle,
+        videoId = video.id, videoTitle = video.title,
+    )
+    val engine = net.sentinelsafeguard.academyapp.data.DownloadsEngine
+    when (entry?.download?.state) {
+        androidx.media3.exoplayer.offline.Download.STATE_COMPLETED -> {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DrawnTick(modifier = Modifier.size(18.dp), playKey = 1, reduced = reduced)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.downloads_downloaded),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelGreen,
+                    modifier = Modifier.weight(1f),
+                )
+                GhostButton(
+                    text = stringResource(R.string.downloads_delete),
+                    reduced = reduced,
+                    onClick = { engine.removeDownload(video.id) },
+                )
+            }
+        }
+        androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING,
+        androidx.media3.exoplayer.offline.Download.STATE_QUEUED,
+        androidx.media3.exoplayer.offline.Download.STATE_RESTARTING -> {
+            val download = entry!!.download
+            val pct = net.sentinelsafeguard.academyapp.data
+                .downloadPercentDisplay(download.percentDownloaded)
+            Column {
+                if (pct != null) {
+                    ProgressLine(pct / 100f)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (pct != null) {
+                            stringResource(R.string.downloads_downloading, pct)
+                        } else {
+                            stringResource(R.string.downloads_downloading_unknown)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SentinelMuted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostButton(
+                        text = stringResource(R.string.downloads_delete),
+                        reduced = reduced,
+                        onClick = { engine.removeDownload(video.id) },
+                    )
+                }
+            }
+        }
+        androidx.media3.exoplayer.offline.Download.STATE_FAILED -> {
+            Column {
+                ErrorLine(stringResource(R.string.downloads_failed))
+                Spacer(Modifier.height(8.dp))
+                GhostButton(
+                    text = stringResource(R.string.downloads_retry),
+                    reduced = reduced,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { engine.startDownload(ref, video) },
+                )
+            }
+        }
+        androidx.media3.exoplayer.offline.Download.STATE_REMOVING -> {
+            Text(
+                text = stringResource(R.string.downloads_downloading_unknown),
+                style = MaterialTheme.typography.bodyMedium,
+                color = SentinelMuted,
+            )
+        }
+        else -> {
+            // No download yet (or a stopped one — re-adding the
+            // same request resumes it from the cached bytes).
+            GhostButton(
+                text = stringResource(R.string.downloads_download),
+                reduced = reduced,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { engine.startDownload(ref, video) },
+            )
+        }
+    }
+}
+
+/** The Downloads management surface (Settings): what is on the
+ *  device, grouped by course, how much storage it uses, and
+ *  the deletes — per course and all. The entitlement note is
+ *  stated on the surface itself: Expert downloads are removed
+ *  automatically if the account loses Expert access (the
+ *  ViewModel purge + DownloadsEngine.purgeTracks). */
+@Composable
+fun DownloadsSettingsSection(vm: AcademyViewModel, reduced: Boolean) {
+    val context = LocalContext.current
+    remember { net.sentinelsafeguard.academyapp.data.DownloadsEngine.init(context) }
+    val revision = net.sentinelsafeguard.academyapp.data.DownloadsEngine.revision
+    val engine = net.sentinelsafeguard.academyapp.data.DownloadsEngine
+    val downloads = remember(revision) { engine.snapshot() }
+    val totalBytes = remember(revision) { engine.totalCacheBytes() }
+    Spacer(Modifier.height(24.dp))
+    SectionLabel(stringResource(R.string.downloads_title))
+    Spacer(Modifier.height(8.dp))
+    Text(
+        stringResource(R.string.downloads_entitlement_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = SentinelMuted,
+    )
+    Spacer(Modifier.height(10.dp))
+    if (downloads.isEmpty()) {
+        Text(
+            stringResource(R.string.downloads_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelMuted,
+        )
+        return
+    }
+    Text(
+        stringResource(
+            R.string.downloads_storage,
+            net.sentinelsafeguard.academyapp.data.formatStorageSize(totalBytes),
+        ),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onBackground,
+    )
+    Spacer(Modifier.height(10.dp))
+    val byCourse = downloads.groupBy {
+        net.sentinelsafeguard.academyapp.data.courseDownloadKey(it.ref.track, it.ref.course)
+    }
+    byCourse.values.forEach { group ->
+        val first = group.first()
+        SentinelCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = first.ref.courseTitle.ifBlank { first.ref.course },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Spacer(Modifier.height(6.dp))
+            group.forEach { item ->
+                val d = item.download
+                val stateText = when (d.state) {
+                    androidx.media3.exoplayer.offline.Download.STATE_COMPLETED ->
+                        net.sentinelsafeguard.academyapp.data
+                            .formatStorageSize(d.bytesDownloaded)
+                    androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING,
+                    androidx.media3.exoplayer.offline.Download.STATE_QUEUED,
+                    androidx.media3.exoplayer.offline.Download.STATE_RESTARTING -> {
+                        val pct = net.sentinelsafeguard.academyapp.data
+                            .downloadPercentDisplay(d.percentDownloaded)
+                        if (pct != null) {
+                            stringResource(R.string.downloads_downloading, pct)
+                        } else {
+                            stringResource(R.string.downloads_downloading_unknown)
+                        }
+                    }
+                    androidx.media3.exoplayer.offline.Download.STATE_FAILED ->
+                        stringResource(R.string.downloads_failed)
+                    else -> ""
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = item.ref.videoTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (stateText.isNotBlank()) {
+                        Text(
+                            text = stateText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SentinelMuted,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            GhostButton(
+                text = stringResource(R.string.downloads_delete),
+                reduced = reduced,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { engine.removeCourse(first.ref.track, first.ref.course) },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+    GhostButton(
+        text = stringResource(R.string.downloads_delete_all),
+        reduced = reduced,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { engine.removeAll() },
+    )
+}
+
+/** The entitlement purge's platform half (ViewModel-driven):
+ *  Android deletes the locked tracks' downloaded videos via
+ *  the engine; the desktop twin is a no-op (it keeps none). */
+fun platformPurgeLockedDownloads(lockedTracks: Set<String>) {
+    net.sentinelsafeguard.academyapp.data.DownloadsEngine.purgeTracks(lockedTracks)
 }
 
 /** Edge-to-edge safe area (layout fit, 1.2.1), Android side:

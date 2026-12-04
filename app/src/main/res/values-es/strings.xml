@@ -272,4 +272,20 @@
     <string name="paywall_price">Pago único: %1$s</string>
     <string name="paywall_unlock">Desbloquear Expert</string>
     <string name="paywall_promo_note">¿Tienes el código promocional? Las cuentas con la promoción Cyberdogs mantienen el acceso completo a Expert gratis, para siempre, sin pagar. Canjea un código en Ajustes.</string>
+
+    <!-- Descargas sin conexión (1.5.0). -->
+    <string name="downloads_title">DESCARGAS</string>
+    <string name="downloads_download">Descargar para ver sin conexión</string>
+    <string name="downloads_downloading">Descargando… %1$d%%</string>
+    <string name="downloads_downloading_unknown">Descargando…</string>
+    <string name="downloads_downloaded">Descargado: se reproduce sin conexión</string>
+    <string name="downloads_delete">Eliminar</string>
+    <string name="downloads_delete_all">Eliminar todas las descargas</string>
+    <string name="downloads_failed">La descarga falló.</string>
+    <string name="downloads_retry">Reintentar la descarga</string>
+    <string name="downloads_storage">Almacenamiento usado: %1$s</string>
+    <string name="downloads_empty">Aún no hay descargas. Descarga el video de un curso y quedará guardado en este dispositivo: se reproduce sin conexión. Las lecciones que abres también se guardan, para que puedas seguir estudiando sin conexión.</string>
+    <string name="downloads_entitlement_note">Las descargas son tuyas mientras tu cuenta mantenga la pista. Si tu cuenta pierde el acceso a Expert, las descargas de Expert se eliminan automáticamente la próxima vez que se actualice el catálogo.</string>
+    <string name="downloads_channel_name">Descargas de video</string>
+    <string name="downloads_android_only">Las descargas viven en la app de Android: en escritorio, los videos se transmiten o se abren en tu reproductor del sistema.</string>
 </resources>

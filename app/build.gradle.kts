@@ -130,8 +130,33 @@ android {
         //     PIN — except during a live exam paper, which
         //     re-locks immediately as always. Desktop twin:
         //     1.0.6 (its pane hands off the MP4 stream).
-        versionCode = 11
-        versionName = "1.4.0"
+        // 1.5.0 (2026-12-04, Academy Premium Program wave 4):
+        //     offline study. Course and lesson videos download
+        //     into the app (Media3 DownloadManager +
+        //     DownloadService over the same first-party streams,
+        //     validated by the same streamUrlAllowed rule at
+        //     parse AND at enqueue), playback prefers the
+        //     downloaded copy through the shared cache, and
+        //     fetched lesson bodies are cached so a downloaded
+        //     course can be studied — not just watched — with
+        //     no connection (grading still needs the network and
+        //     says so). A Downloads surface in Settings lists
+        //     downloaded courses, storage used, and per-course /
+        //     delete-all removal. Entitlement is honest: Best
+        //     Practice (free) downloads are unrestricted; Expert
+        //     downloads require the account's entitlement, and
+        //     when an authenticated catalog refresh reports the
+        //     track locked, its downloaded videos and cached
+        //     lessons are DELETED (documented in AcademyLogic).
+        //     Android-only by nature (Media3 has no desktop
+        //     twin in the pinned graph): the desktop edition
+        //     renders the honest note at the same seams and its
+        //     build is re-proven. No new dependencies — the
+        //     download machinery rides the Media3 1.5.1 modules
+        //     already pinned (exoplayer / datasource /
+        //     database); verification metadata untouched.
+        versionCode = 12
+        versionName = "1.5.0"
     }
 
     signingConfigs {

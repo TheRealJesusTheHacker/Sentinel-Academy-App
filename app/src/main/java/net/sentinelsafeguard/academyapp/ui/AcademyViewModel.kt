@@ -68,11 +68,41 @@ class AcademyViewModel(
      *  holds no account data, so it survives sign-out and speeds
      *  the next launch's auth backdrop; the per-user overlay
      *  catalog is never written to it. */
+    /** The offline lesson cache (1.5.0): fetched lesson bodies,
+     *  stored beside the catalog cache, served only when a fetch
+     *  produced no answer at all (see LessonCache). Unlike the
+     *  catalog cache this one DOES hold per-account content —
+     *  the lessons this account fetched — which is exactly why
+     *  the entitlement purge below exists. */
+    private val lessonCache = net.sentinelsafeguard.academyapp.data.LessonCache(
+        java.io.File(catalogCacheDir.parentFile ?: catalogCacheDir, "lesson_cache"),
+    )
+
     private val api = AcademyApi(
         store,
         CatalogCache(catalogCacheDir),
         userAgent = userAgent,
+        lessonCache = lessonCache,
     )
+
+    /** Entitlement-loss purge (offline downloads, 1.5.0): when
+     *  an AUTHENTICATED catalog (the session overlay shape —
+     *  anonymous catalogs never trigger this) reports a track
+     *  locked for this account, that track's offline copies are
+     *  DELETED: cached lessons here, downloaded videos through
+     *  the platform seam (the Media3 engine is Android-only;
+     *  the desktop seam is a no-op — desktop keeps no downloads).
+     *  Free tracks are never locked, so their downloads are
+     *  never purged. Runs on every authenticated refresh, so a
+     *  lapsed entitlement bites at the first refresh that can
+     *  see it, exactly as the server's own gates do. */
+    private fun purgeLockedOfflineContent(catalog: Catalog) {
+        if (!catalog.hasOverlay) return
+        val lockedTracks = catalog.tracks.filter { it.locked }.map { it.slug }.toSet()
+        if (lockedTracks.isEmpty()) return
+        for (track in lockedTracks) lessonCache.deleteForTrack(track)
+        platformPurgeLockedDownloads(lockedTracks)
+    }
 
     var phase by mutableStateOf(AppPhase.BOOT)
         private set
@@ -203,6 +233,7 @@ class AcademyViewModel(
                 is ApiResult.Ok -> {
                     catalog = r.value
                     catalogFailed = false
+                    purgeLockedOfflineContent(r.value)
                 }
                 is ApiResult.Err -> catalogFailed = true
             }
@@ -229,6 +260,7 @@ class AcademyViewModel(
                 is ApiResult.Ok -> {
                     catalog = r.value
                     catalogFailed = false
+                    purgeLockedOfflineContent(r.value)
                 }
                 is ApiResult.Err -> catalogFailed = true
             }

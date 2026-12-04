@@ -273,4 +273,23 @@
     <string name="paywall_price">One-time payment: %1$s</string>
     <string name="paywall_unlock">Unlock Expert</string>
     <string name="paywall_promo_note">Promo code holder? Accounts with the Cyberdogs promo keep full Expert access free, forever — no payment needed. Redeem a code under Settings.</string>
+
+    <!-- Offline downloads (1.5.0). The percent figure arrives
+         from the downloader and is formatted by
+         downloadPercentDisplay; the storage figure by
+         formatStorageSize — the strings only wrap them. -->
+    <string name="downloads_title">DOWNLOADS</string>
+    <string name="downloads_download">Download for offline</string>
+    <string name="downloads_downloading">Downloading… %1$d%%</string>
+    <string name="downloads_downloading_unknown">Downloading…</string>
+    <string name="downloads_downloaded">Downloaded — plays offline</string>
+    <string name="downloads_delete">Delete</string>
+    <string name="downloads_delete_all">Delete all downloads</string>
+    <string name="downloads_failed">Download failed.</string>
+    <string name="downloads_retry">Retry download</string>
+    <string name="downloads_storage">Storage used: %1$s</string>
+    <string name="downloads_empty">No downloads yet. Download a course video and it is stored on this device — it plays with no connection at all. Lessons you open are cached too, so you can keep studying offline.</string>
+    <string name="downloads_entitlement_note">Downloads are yours to keep while your account holds the track. If your account loses Expert access, Expert downloads are removed automatically the next time the catalog refreshes.</string>
+    <string name="downloads_channel_name">Video downloads</string>
+    <string name="downloads_android_only">Downloads live in the Android app — on desktop, videos stream or open in your system player instead.</string>
 </resources>

@@ -379,6 +379,164 @@ fun streamUrlFromWire(raw: Any?): String? =
 fun playbackSources(video: VideoInfo): List<String> =
     listOfNotNull(video.streamUrl, video.streamMp4Url)
 
+// ---------------------------------------------------------------------------
+// Offline downloads (1.5.0): course/lesson videos on the device,
+// for study with no connection.
+//
+// The pure halves of the feature — every rule that decides WHAT
+// may be downloaded, WHICH bytes play, and WHAT dies when an
+// entitlement dies — live here so they are unit-tested, and so
+// the Android download engine (data/DownloadsEngine.kt, an
+// Android-only file the desktop module never compiles) is a
+// thin shell over decisions made in this file.
+//
+// The trust rules, stated once:
+// - A download source is chosen ONLY from the video's parsed
+//   stream fields, which videoFromMap already kept only when
+//   they passed streamUrlAllowed (https + exactly
+//   sentinelsafeguard.net). Nothing else can become a download,
+//   ever — the engine re-checks the chosen URL against the same
+//   rule before enqueueing (defense in depth, not a second
+//   policy).
+// - Entitlement: Best Practice (access "free") downloads are
+//   unrestricted. A paid track's videos download only while the
+//   server catalog says the track is NOT locked for this
+//   account. The server still gates the content itself; this
+//   rule only keeps the app from offering a download the
+//   account is not entitled to keep.
+// - Entitlement LOSS: when an AUTHENTICATED catalog refresh
+//   reports a track locked, that track's downloaded videos are
+//   DELETED (not merely hidden) and its cached lessons are
+//   dropped — downloaded Expert content the account no longer
+//   holds must not stay playable on the device. Deletion is
+//   the cleaner behavior: a "locked but present" copy would
+//   still occupy storage, still be one bug away from playing,
+//   and would silently resurrect if the flag logic drifted.
+//   Free-track downloads are never purged by this rule.
+// ---------------------------------------------------------------------------
+
+/** Who a downloaded video belongs to, for grouping and purge:
+ *  the track + course it was downloaded from (the same video
+ *  can ride on a course card and on a lesson; the download is
+ *  one copy, keyed by the video, grouped by where the learner
+ *  asked for it). */
+data class DownloadRef(
+    val track: String,
+    val course: String,
+    val courseTitle: String,
+    val videoId: String,
+    val videoTitle: String,
+)
+
+/** The Media3 download-request id for a video: stable across
+ *  launches and surfaces, so the road card, the lesson card and
+ *  the Downloads manager all address the same download. */
+fun downloadIdFor(videoId: String): String = "video--$videoId"
+
+/** The Downloads manager's grouping key: one entry per course. */
+fun courseDownloadKey(track: String, course: String): String = "$track--$course"
+
+fun DownloadRef.courseKey(): String = courseDownloadKey(track, course)
+
+/** May this account download this track's videos right now?
+ *  Free tracks: always (Best Practice is unrestricted, guests
+ *  included). Paid tracks: only when the server's catalog says
+ *  the track is not locked for this caller. */
+fun downloadPermitted(access: String, locked: Boolean): Boolean =
+    access == "free" || !locked
+
+/** The URL a download fetches for [video]: the progressive MP4
+ *  first (one file, resumable, plays anywhere the cache is
+ *  readable), the HLS master as the fallback when the overlay
+ *  carries no MP4. Null when the video has no first-party
+ *  stream at all — there is then nothing to download, and the
+ *  UI offers no control. Both fields were validated at parse
+ *  (streamUrlAllowed); the engine validates again at enqueue. */
+fun downloadSourceFor(video: VideoInfo): String? =
+    video.streamMp4Url ?: video.streamUrl
+
+/** The player's source order when a completed download exists
+ *  for [video]: the downloaded source FIRST (it is on the
+ *  device — offline playback must not depend on the network
+ *  being up to discover that), then the remaining streaming
+ *  sources in the standing HLS -> MP4 order as fallbacks. With
+ *  no download, exactly [playbackSources]. A downloaded source
+ *  that is somehow not among the video's own stream fields is
+ *  refused — the player only ever plays URLs the parse
+ *  validated for THIS video. */
+fun playbackOrderFor(video: VideoInfo, downloadedSource: String?): List<String> {
+    val streaming = playbackSources(video)
+    if (downloadedSource == null || downloadedSource !in streaming) return streaming
+    return listOf(downloadedSource) + streaming.filter { it != downloadedSource }
+}
+
+/** A Media3 percent (Float, PERCENTAGE_UNSET = -1 when the
+ *  total size is not yet known) -> the Int percent the UI may
+ *  print, or null when printing a number would be inventing
+ *  one. Clamped to 0..100: a downloader's estimate can
+ *  overshoot at segment boundaries. */
+fun downloadPercentDisplay(percent: Float): Int? =
+    if (percent < 0f || percent.isNaN()) null else percent.toInt().coerceIn(0, 100)
+
+/** Storage sizes for the Downloads manager: manual formatting
+ *  (the priceLabel rule — no locale can turn this into a
+ *  decimal-comma surprise). Bytes under a KB print raw; KB/MB
+ *  print whole until 10 of the unit, then one decimal; GB one
+ *  decimal. Negative input (a cache accounting glitch) reads
+ *  as zero rather than a negative size on screen. */
+fun formatStorageSize(bytes: Long): String {
+    val b = bytes.coerceAtLeast(0L)
+    fun scaled(value: Double, unit: String): String =
+        if (value >= 10.0 || value == Math.floor(value)) {
+            "${value.toLong()} $unit"
+        } else {
+            "%.1f %s".format(java.util.Locale.US, value, unit)
+        }
+    return when {
+        b < 1_000L -> "$b B"
+        b < 1_000_000L -> scaled(b / 1_000.0, "KB")
+        b < 1_000_000_000L -> scaled(b / 1_000_000.0, "MB")
+        else -> "%.1f GB".format(java.util.Locale.US, b / 1_000_000_000.0)
+    }
+}
+
+/** The entitlement-loss purge set (see the section header):
+ *  exactly the downloads whose track the fresh authenticated
+ *  catalog reports locked. Free-track downloads can never
+ *  appear here — a free track is never locked — and entitled
+ *  tracks are absent from [lockedTracks] by construction. */
+fun downloadsToPurge(downloads: List<DownloadRef>, lockedTracks: Set<String>): List<DownloadRef> =
+    downloads.filter { it.track in lockedTracks }
+
+/** The offline lesson fallback rule (the catalogUseStored law,
+ *  restated for lessons): a cached lesson body may stand in
+ *  ONLY when the fetch produced no answer at all (transport
+ *  failure, status 0 in this client's vocabulary). Any real
+ *  HTTP answer — a 402 paywall refusal included — is presented
+ *  as itself, never papered over with the cache: serving a
+ *  cached Expert lesson over a fresh 402 would defeat the
+ *  server's gate. */
+fun lessonUseCached(status: Int, hasCached: Boolean): Boolean =
+    hasCached && status == 0
+
+/** Lesson ids are "track--course--lesson" (the /api/me lessons
+ *  vocabulary). The lesson cache keys on exactly this. */
+fun lessonIdFor(track: String, course: String, lesson: String): String =
+    "$track--$course--$lesson"
+
+/** A lesson id -> its on-disk cache file name. Slugs are
+ *  URL-safe by server construction, but the name is sanitized
+ *  anyway (anything outside [A-Za-z0-9._-] becomes '_') so a
+ *  hostile or merely odd id can never escape the cache dir. */
+fun lessonCacheFileName(lessonId: String): String =
+    lessonId.map { c -> if (c.isLetterOrDigit() || c == '.' || c == '_' || c == '-') c else '_' }
+        .joinToString("") + ".json"
+
+/** The file-name prefix every cached lesson of [track] carries
+ *  (after the same sanitization) — the purge's match rule. */
+fun lessonCacheTrackPrefix(track: String): String =
+    lessonCacheFileName("$track--").removeSuffix(".json")
+
 /** The poster for [video]: poster.jpg sits beside the stream
  *  files (the server's media layout), so it is derived from
  *  the first stream URL by replacing its last path segment.

@@ -23,6 +23,7 @@ val sharedUiAndData = listOf(
     "data/Models.kt",
     "data/AcademyLogic.kt",
     "data/CatalogCache.kt",
+    "data/LessonCache.kt",
     "data/AppStore.kt",
     "data/PinKdf.kt",
     "data/PinThrottle.kt",

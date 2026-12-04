@@ -157,6 +157,54 @@ fun VideoPlayerPane(video: VideoInfo, modifier: Modifier = Modifier) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Offline downloads (1.5.0) — the DESKTOP seam twins.
+//
+// Downloads are an Android capability: the engine is Media3's
+// DownloadManager, and Media3 has no desktop twin in the
+// pinned graph. The desktop edition therefore keeps NO
+// downloads — these twins render the honest note where the
+// Android app renders its controls, and the purge is a no-op
+// because there is nothing on a desktop to purge. Desktop
+// playback stays the stream / system-player handoff.
+// ---------------------------------------------------------------------------
+
+@Composable
+fun VideoDownloadControl(
+    video: VideoInfo,
+    trackSlug: String,
+    courseSlug: String,
+    courseTitle: String,
+    permitted: Boolean,
+    reduced: Boolean,
+) {
+    if (!permitted) return
+    if (net.sentinelsafeguard.academyapp.data.downloadSourceFor(video) == null) return
+    Text(
+        stringResource(R.string.downloads_android_only),
+        style = MaterialTheme.typography.bodySmall,
+        color = SentinelMuted,
+    )
+}
+
+@Composable
+fun DownloadsSettingsSection(vm: AcademyViewModel, reduced: Boolean) {
+    Spacer(Modifier.height(24.dp))
+    SectionLabel(stringResource(R.string.downloads_title))
+    Spacer(Modifier.height(8.dp))
+    Text(
+        stringResource(R.string.downloads_android_only),
+        style = MaterialTheme.typography.bodyMedium,
+        color = SentinelMuted,
+    )
+}
+
+/** Desktop keeps no downloaded videos, so an entitlement loss
+ *  has nothing to delete here. (Cached lessons are shared code
+ *  and ARE purged — by the ViewModel itself, on both platforms.) */
+fun platformPurgeLockedDownloads(lockedTracks: Set<String>) {
+}
+
 /** Desktop twin of the safe-area seam (layout fit, 1.2.1):
  *  identity — a desktop window has no system bars; its chrome
  *  is the window frame, and shared surfaces must not gain

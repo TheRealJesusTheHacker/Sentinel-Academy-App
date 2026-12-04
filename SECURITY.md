@@ -104,6 +104,45 @@ and the return re-locks immediately. PIN storage, the
 Argon2id verifier, the attempt throttle and the biometric
 vault are untouched by the grace.
 
+## Offline downloads (1.5.0)
+
+Course and lesson videos can be downloaded into the app for
+offline study, and fetched lesson bodies are cached on the
+device. The security shape:
+
+- **Sources.** A download is enqueued only from a video's
+  parsed stream fields, and the chosen URL is re-checked
+  against `streamUrlAllowed` at enqueue time (https, host
+  exactly `sentinelsafeguard.net`) — the same rule playback
+  has enforced since 1.3.0, applied a second time at the
+  download boundary. No other URL can become a download.
+- **Storage.** Downloaded media and cached lessons live in
+  app-private internal storage (the Media3 cache dir and the
+  lesson-cache dir under `filesDir`), never in shared storage.
+  Cached lesson bodies contain no answers or explanations —
+  the lesson payload has no field for either — so the cache
+  cannot become an answer key; grading still happens
+  server-side and needs a connection.
+- **Entitlement.** Best Practice (free) downloads are
+  unrestricted. Expert downloads are offered only while the
+  server catalog says the account is entitled, and when an
+  authenticated catalog refresh reports the track locked, the
+  track's downloaded videos and cached lessons are **deleted**
+  from the device (the purge rules are unit-tested). The
+  server's own gates are unchanged and remain the authority.
+- **Surface delta.** One new component: the Media3 download
+  service (not exported; `dataSync` foreground type) and the
+  two normal foreground-service permissions it requires. No
+  new dependencies — the machinery rides the Media3 1.5.1
+  modules already pinned in 1.3.0 — no WebView, no analytics,
+  no third-party SDK. Playback reads the download cache
+  read-only: streaming never silently writes to it.
+- **Desktop.** Downloads are Android-only (Media3 has no
+  desktop twin in the pinned graph); the desktop edition
+  renders an honest note at the same seams and keeps no
+  downloaded media. Its cached lessons are purged by the same
+  shared rule.
+
 ## Reporting
 
 Security issues with Sentinel Safeguard software:

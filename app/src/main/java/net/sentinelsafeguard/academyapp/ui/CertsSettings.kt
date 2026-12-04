@@ -697,6 +697,12 @@ fun SettingsScreen(vm: AcademyViewModel, reduced: Boolean) {
                 }
             }
         }
+        // Offline downloads (1.5.0): the Downloads management
+        // surface — downloaded courses, storage used, deletes.
+        // A platform seam: Android renders the real manager over
+        // the Media3 engine; desktop renders the honest note
+        // (downloads are an Android capability).
+        DownloadsSettingsSection(vm, reduced)
         PlatformExtraSettings()
         Spacer(Modifier.height(24.dp))
     }
