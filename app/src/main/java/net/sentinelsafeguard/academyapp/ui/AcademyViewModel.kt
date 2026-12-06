@@ -14,6 +14,9 @@ import net.sentinelsafeguard.academyapp.data.ApiResult
 import net.sentinelsafeguard.academyapp.data.Catalog
 import net.sentinelsafeguard.academyapp.data.CatalogCache
 import net.sentinelsafeguard.academyapp.data.CheckResult
+import net.sentinelsafeguard.academyapp.data.FlashcardDeck
+import net.sentinelsafeguard.academyapp.data.FlashcardMark
+import net.sentinelsafeguard.academyapp.data.FlashcardQueue
 import net.sentinelsafeguard.academyapp.data.IssueResult
 import net.sentinelsafeguard.academyapp.data.LessonPayload
 import net.sentinelsafeguard.academyapp.data.Me
@@ -279,6 +282,7 @@ class AcademyViewModel(
         clearVerify()
         clearIssue()
         clearExam()
+        clearFlashcardState()
         cooldownSeconds = 0
         homeError = null
         catalogFailed = false
@@ -607,6 +611,129 @@ class AcademyViewModel(
     }
 
     private fun lSlugOf(l: LessonPayload): String = l.id.substringAfterLast("--")
+
+    // ---------------- Flashcards (Wave 6, app 1.6.0) ----------------
+
+    /** The daily review queue, loaded for the Home card's due
+     *  count and the queue study session. Null until the first
+     *  load lands; the surfaces render "not loaded" as absence,
+     *  never as a zero they invented. */
+    var flashcardQueue by mutableStateOf<FlashcardQueue?>(null)
+        private set
+    var flashcardQueueError by mutableStateOf<String?>(null)
+        private set
+
+    /** The open deck (one course), with its load state. The
+     *  deck screen owns the study session; this holds the
+     *  server's deck and applies confirmed marks to it. */
+    var flashcardDeck by mutableStateOf<FlashcardDeck?>(null)
+        private set
+    var flashcardDeckLoading by mutableStateOf(false)
+        private set
+    var flashcardDeckError by mutableStateOf<String?>(null)
+        private set
+    var flashcardMarkBusy by mutableStateOf(false)
+        private set
+
+    fun loadFlashcardQueue() {
+        if (!isSignedIn()) return
+        vmScope.launch {
+            when (val r = api.flashcardQueue()) {
+                is ApiResult.Ok -> {
+                    flashcardQueue = r.value
+                    flashcardQueueError = null
+                }
+                is ApiResult.Err -> {
+                    if (r.status == 401) return@launch expireSession()
+                    flashcardQueueError = r.serverMessage ?: NETWORK_ERROR
+                }
+            }
+        }
+    }
+
+    fun openFlashcardDeck(track: String, course: String) {
+        vmScope.launch {
+            flashcardDeckLoading = true
+            flashcardDeckError = null
+            flashcardDeck = null
+            when (val r = api.flashcards(track, course)) {
+                is ApiResult.Ok -> flashcardDeck = r.value
+                is ApiResult.Err -> {
+                    if (isPaywall(r)) {
+                        paywallSignal = track
+                    } else if (r.status == 401) {
+                        return@launch expireSession()
+                    } else {
+                        flashcardDeckError = r.serverMessage ?: NETWORK_ERROR
+                    }
+                }
+            }
+            flashcardDeckLoading = false
+        }
+    }
+
+    /** Record one verdict. On success the CONFIRMED mark is
+     *  folded into the open deck (when it is this card's deck)
+     *  and into the queue total, and handed to the caller so
+     *  the session can advance on the server's word — never on
+     *  a local prediction of the streak/retirement rule. A
+     *  failure hands back null and changes nothing on screen
+     *  beyond the caller's error line. */
+    fun markFlashcard(
+        track: String,
+        course: String,
+        index: Int,
+        known: Boolean,
+        onResult: (FlashcardMark?) -> Unit,
+    ) {
+        vmScope.launch {
+            flashcardMarkBusy = true
+            when (val r = api.flashcardMark(track, course, index, known)) {
+                is ApiResult.Ok -> {
+                    val mark = r.value
+                    flashcardDeck?.let { deck ->
+                        if (deck.track == track && deck.course == course) {
+                            flashcardDeck = deck.copy(
+                                cards = deck.cards.map { card ->
+                                    if (card.index == mark.index) {
+                                        card.copy(
+                                            state = mark.state,
+                                            knownStreak = mark.knownStreak,
+                                            dueDay = mark.dueDay,
+                                        )
+                                    } else {
+                                        card
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    flashcardQueue?.let { q ->
+                        flashcardQueue = q.copy(total = mark.queueTotal)
+                    }
+                    onResult(mark)
+                }
+                is ApiResult.Err -> {
+                    if (isPaywall(r)) {
+                        paywallSignal = track
+                    } else if (r.status == 401) {
+                        expireSession()
+                    }
+                    onResult(null)
+                }
+            }
+            flashcardMarkBusy = false
+        }
+    }
+
+    private fun clearFlashcardState() {
+        flashcardQueue = null
+        flashcardQueueError = null
+        flashcardDeck = null
+        flashcardDeckError = null
+        flashcardDeckLoading = false
+        flashcardMarkBusy = false
+    }
 
     // ---------------- Exams ----------------
 

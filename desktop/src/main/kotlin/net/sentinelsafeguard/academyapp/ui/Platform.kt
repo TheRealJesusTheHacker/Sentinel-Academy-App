@@ -183,6 +183,26 @@ fun VideoPlayerPane(
     }
 }
 
+/** Desktop twin of the listen-mode seam (1.6.0): Compose
+ *  Desktop carries no media player in this app's pinned
+ *  graph, so — exactly like the video pane above — the audio
+ *  card hands the narration MP3 to the system player/browser.
+ *  Nothing here pretends playback happens inside the desktop
+ *  window. */
+@Composable
+fun LessonAudioPlayer(
+    audio: net.sentinelsafeguard.academyapp.data.AudioInfo,
+    reduced: Boolean,
+) {
+    val openUrl = rememberUrlOpener()
+    PrimaryButton(
+        text = stringResource(R.string.audio_open_external),
+        onClick = { openUrl(audio.url) },
+        modifier = Modifier.fillMaxWidth(),
+        reduced = reduced,
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Offline downloads (1.5.0) — the DESKTOP seam twins.
 //

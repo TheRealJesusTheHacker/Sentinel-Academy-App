@@ -203,6 +203,27 @@ data class LessonRef(
     val title: String,
     val minutes: Int,
     val done: Boolean?,
+    /** True when the server says this lesson carries a
+     *  listen-mode audio narration (Wave 6, 2026-12-06).
+     *  Additive and caller-gated server-side: the flag rides
+     *  the catalog only for callers entitled to hear it (or
+     *  for non-Expert tracks), and the lesson payload's own
+     *  `audio` object is the authority — this flag never
+     *  becomes a URL. Absent on older servers = false. */
+    val hasAudio: Boolean = false,
+)
+
+/** A lesson's listen-mode audio (Wave 6): the narration MP3
+ *  on our own host + its length in seconds, as the lesson
+ *  payload's `audio` object carries them. The URL survived
+ *  the same parse-time trust rule as video streams
+ *  (streamUrlAllowed — https on exactly sentinelsafeguard.net)
+ *  before it could land here. [seconds] is the server's
+ *  indexed length; 0 = the server stated none, and the player
+ *  then reads the length from the stream itself. */
+data class AudioInfo(
+    val url: String,
+    val seconds: Int,
 )
 
 /** GET /api/app/lesson — one lesson, blocks verbatim, check and
@@ -226,6 +247,13 @@ data class LessonPayload(
     /** Lesson-matched (or course) video, when the payload
      *  carries one (additive, IMPROVEMENT PROGRAM 2026-12-01). */
     val video: VideoInfo? = null,
+    /** Listen-mode audio for this lesson, when the payload
+     *  carries it (additive, Wave 6 2026-12-06). The payload
+     *  is built only after the server's entitlement gate, so
+     *  an Expert lesson a caller may not open never reaches
+     *  this model at all — there is no locked-audio state to
+     *  render, exactly as with the video overlay. */
+    val audio: AudioInfo? = null,
 )
 
 data class LessonNav(val course: String, val lesson: String)
@@ -327,4 +355,70 @@ data class VerifyResult(
     val status: String,
     val valid: Boolean,
     val lookupError: String? = null,
+)
+
+// ---------------------------------------------------------------------------
+// Glossary flashcards (Wave 6, surfaced in the app in 1.6.0).
+//
+// The decks are the server's: each course's glossary, in the
+// server's order, with the caller's per-card state merged in
+// (flashcard_state server-side). The rules live server-side
+// too — mark a card still-learning and it is due again
+// tomorrow; mark it known twice in a row and it retires. The
+// app renders the state the server sends and reports the
+// learner's verdicts; it never computes due-ness, streaks or
+// retirement itself. Card [state] vocabulary is the server's:
+// "new" | "learning" | "known".
+// ---------------------------------------------------------------------------
+
+data class Flashcard(
+    val index: Int,
+    val term: String,
+    val def: String,
+    val state: String,
+    val knownStreak: Int,
+    val dueDay: Int,
+)
+
+/** GET /api/app/flashcards?track=&course= — one course deck. */
+data class FlashcardDeck(
+    val track: String,
+    val trackName: String,
+    val course: String,
+    val courseTitle: String,
+    val cards: List<Flashcard>,
+    val total: Int,
+)
+
+/** One due card in the daily review queue, with the course it
+ *  belongs to (the queue spans courses). */
+data class FlashcardQueueItem(
+    val track: String,
+    val trackName: String,
+    val course: String,
+    val courseTitle: String,
+    val index: Int,
+    val term: String,
+    val def: String,
+)
+
+/** GET /api/app/flashcards/queue — today's due cards. */
+data class FlashcardQueue(
+    val items: List<FlashcardQueueItem>,
+    val total: Int,
+    /** The server's day index (UTC days) — display-free
+     *  bookkeeping; the app never derives due-ness from it. */
+    val day: Int,
+)
+
+/** POST /api/app/flashcards/mark — the server's confirmed new
+ *  state for the marked card, plus the caller's queue total
+ *  after the mark. The UI applies exactly this, never a local
+ *  guess at the same rule. */
+data class FlashcardMark(
+    val index: Int,
+    val state: String,
+    val knownStreak: Int,
+    val dueDay: Int,
+    val queueTotal: Int,
 )

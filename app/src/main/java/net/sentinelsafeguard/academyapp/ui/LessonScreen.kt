@@ -160,6 +160,22 @@ private fun LessonBody(
                 } ?: false,
             )
         }
+        // Listen mode (Wave 6, app 1.6.0): when the payload
+        // carries the lesson's narration, the audio card sits
+        // under the video card. The payload only ever carries
+        // audio past the server's entitlement gate, so the
+        // card needs no lock state of its own. The player
+        // itself is the platform seam (Android: a native
+        // Media3 player over the MP3; desktop: the honest
+        // system-player handoff). Audio streams — the 1.5.0
+        // download machinery is video-shaped (its index,
+        // grouping and purge all key on course videos), so
+        // audio lessons do not ride it; that limit is stated
+        // in the 1.6.0 record, not hidden.
+        lesson.audio?.let { audio ->
+            Spacer(Modifier.height(14.dp))
+            AudioCard(audio, reduced)
+        }
         Spacer(Modifier.height(10.dp))
         lesson.blocks.forEach { block -> BlockView(block) }
 

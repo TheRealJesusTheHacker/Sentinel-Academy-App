@@ -423,6 +423,43 @@ class AcademyApi(
         }) { it.optBoolean("done", false) && it.optBoolean("ok", false) }
     }
 
+    // ---------------- Flashcards (Wave 6, app 1.6.0) ----------------
+    //
+    // The decks, the queue and the mark rule are the server's
+    // (flashcard_state lives server-side); these calls only
+    // carry the learner's verdicts and render the server's
+    // confirmed state back. Expert decks answer 402 for a
+    // non-entitled caller, anonymous calls 401 — both surface
+    // through ApiResult.Err exactly like the lesson gates, and
+    // the ViewModel routes them (paywall / session expiry)
+    // the same way.
+
+    /** One course's deck with the caller's per-card state. */
+    suspend fun flashcards(track: String, course: String): ApiResult<FlashcardDeck> =
+        call("GET", "/api/app/flashcards?track=${enc(track)}&course=${enc(course)}") { json ->
+            flashcardDeckFromMap(json.toMap())
+                ?: throw IllegalStateException("flashcard deck payload unparseable")
+        }
+
+    /** Today's review queue across courses. */
+    suspend fun flashcardQueue(): ApiResult<FlashcardQueue> =
+        call("GET", "/api/app/flashcards/queue") { json ->
+            flashcardQueueFromMap(json.toMap())
+                ?: throw IllegalStateException("flashcard queue payload unparseable")
+        }
+
+    /** Record one card verdict. The answer is the server's
+     *  confirmed new state for the card (flashcardMarkFromMap
+     *  refuses a 200 that confirms neither index nor state). */
+    suspend fun flashcardMark(
+        track: String, course: String, index: Int, known: Boolean,
+    ): ApiResult<FlashcardMark> = call("POST", "/api/app/flashcards/mark", JSONObject().apply {
+        put("track", track); put("course", course); put("index", index); put("known", known)
+    }) { json ->
+        flashcardMarkFromMap(json.toMap())
+            ?: throw IllegalStateException("flashcard mark payload unparseable")
+    }
+
     // ---------------- Exams (§4.3/§4.4, reused as-is) ----------------
 
     suspend fun paper(track: String, kind: String, course: String?, mode: String?): ApiResult<Paper> =
@@ -524,6 +561,7 @@ class AcademyApi(
                                 title = l.optString("title"),
                                 minutes = l.optInt("minutes", 0),
                                 done = if (l.has("done") && !l.isNull("done")) l.optBoolean("done") else null,
+                                hasAudio = l.optBoolean("has_audio", false),
                             )
                         },
                     )
@@ -617,6 +655,7 @@ class AcademyApi(
             next = nav("next"),
             done = json.optBoolean("done", false),
             video = videoFromMap(json.optJSONObject("video")?.toMap()),
+            audio = audioFromMap(json.optJSONObject("audio")?.toMap()),
         )
     }
 

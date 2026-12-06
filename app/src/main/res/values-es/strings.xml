@@ -288,4 +288,50 @@
     <string name="downloads_entitlement_note">Las descargas son tuyas mientras tu cuenta mantenga la pista. Si tu cuenta pierde el acceso a Expert, las descargas de Expert se eliminan automáticamente la próxima vez que se actualice el catálogo.</string>
     <string name="downloads_channel_name">Descargas de video</string>
     <string name="downloads_android_only">Las descargas viven en la app de Android: en escritorio, los videos se transmiten o se abren en tu reproductor del sistema.</string>
+
+    <!-- Modo escucha (Ola 6, app 1.6.0). -->
+    <string name="audio_section">AUDIO DE LA LECCIÓN</string>
+    <string name="audio_listen">Escucha esta lección</string>
+    <string name="audio_length">Audio · %1$s</string>
+    <string name="audio_play">Reproducir</string>
+    <string name="audio_pause">Pausar</string>
+    <string name="audio_position">%1$s / %2$s</string>
+    <string name="audio_playback_error">El audio de esta lección no se pudo reproducir. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="audio_open_external">Abrir el audio</string>
+
+    <!-- Tarjetas del glosario (Ola 6, app 1.6.0). -->
+    <string name="flashcards_title">TARJETAS</string>
+    <string name="flashcards_home_body">Tarjetas del glosario de tus cursos, con una cola de repaso diaria.</string>
+    <string name="flashcards_due">%1$d tarjetas pendientes de repaso</string>
+    <string name="flashcards_due_none">Nada pendiente hoy: estudia un mazo para que sigan llegando tarjetas.</string>
+    <string name="flashcards_open_cta">Abrir las tarjetas</string>
+    <string name="flashcards_queue_title">COLA DE REPASO DE HOY</string>
+    <string name="flashcards_review_cta">Repasar la cola de hoy</string>
+    <string name="flashcards_browse_title">ESTUDIAR UN MAZO</string>
+    <string name="flashcards_study_cta">Estudiar el mazo</string>
+    <string name="flashcards_locked_note">Los mazos de Expert se abren con la ruta Expert.</string>
+    <string name="flashcards_rule_note">Marca una tarjeta como «sigo aprendiéndola» y volverá mañana. Márcala como conocida dos veces seguidas y se retira.</string>
+    <string name="flashcards_tap_flip">Toca la tarjeta para ver la definición</string>
+    <string name="flashcards_still_learning">Sigo aprendiéndola</string>
+    <string name="flashcards_know">Ya la sé</string>
+    <string name="flashcards_progress">Tarjeta %1$d de %2$d</string>
+    <string name="flashcards_known_count">%1$d conocidas</string>
+    <string name="flashcards_state_new">Nueva</string>
+    <string name="flashcards_state_learning">En aprendizaje</string>
+    <string name="flashcards_state_known">Conocida</string>
+    <string name="flashcards_deck_done">Mazo completo: todas las tarjetas están marcadas como conocidas. Bien hecho.</string>
+    <string name="flashcards_session_done">Ese fue el final de esta sesión.</string>
+    <string name="flashcards_study_again">Estudiar de nuevo</string>
+    <string name="flashcards_queue_done">Tu cola de repaso está vacía. Lo que marques como «sigo aprendiéndola» volverá mañana.</string>
+    <string name="flashcards_queue_empty">Tu cola de repaso está vacía ahora mismo.</string>
+    <string name="flashcards_deck_empty">Este curso aún no tiene tarjetas de glosario.</string>
+
+    <!-- Bienvenida de miembro Expert (seguimiento de la Ola 1,
+         app 1.6.0). -->
+    <string name="welcome_member_pill">MIEMBRO EXPERT</string>
+    <string name="welcome_expert_title">Gracias: Expert es tuyo</string>
+    <string name="welcome_expert_body">Tu pago único desbloqueó toda la ruta Expert para tu cuenta, de forma permanente: cada curso, laboratorio y la evaluación final de este camino. Gracias por apostar por tu propia formación; nos alegra tenerte aquí.</string>
+    <string name="welcome_counts">%1$d cursos principales · %2$d electivas · %3$d lecciones · %4$d laboratorios prácticos</string>
+    <string name="welcome_final">Evaluación final: un banco de %1$d preguntas, %2$d por intento, %3$d minutos, se aprueba con %4$d%%</string>
+    <string name="welcome_resume_cta">Sigue donde lo dejaste</string>
 </resources>

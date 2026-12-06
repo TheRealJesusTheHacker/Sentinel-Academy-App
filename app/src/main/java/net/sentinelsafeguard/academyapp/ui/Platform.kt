@@ -13,6 +13,7 @@ import android.provider.Settings
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +29,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -41,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalConfiguration
@@ -298,6 +306,153 @@ fun VideoPlayerPane(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Listen mode (1.6.0) — the lesson audio player, Android half
+// of the LessonAudioPlayer seam.
+//
+// A Media3 ExoPlayer over the lesson payload's narration MP3.
+// The URL reached this seam only after audioFromMap kept it
+// through streamUrlAllowed (https on exactly
+// sentinelsafeguard.net) — the same trust rule as every other
+// stream in the app, enforced at parse, so no caller can hand
+// this player an unexpected source.
+//
+// The playback discipline is the video pane's, restated for
+// audio:
+// - FOREGROUND ONLY. This codebase has no media-session
+//   service, so there is no background playback and no
+//   lock-screen control surface: the player pauses when the
+//   app backgrounds and is released when the lesson leaves
+//   composition, exactly like the video pane. The limit is
+//   deliberate and recorded in the 1.6.0 record — a
+//   media-session service is a new surface, not a patch.
+// - STREAMED, not downloaded. The 1.5.0 download machinery
+//   keys its index, grouping and entitlement purge on course
+//   videos; audio lessons carry no catalog-level identity to
+//   hang a download on, so they do not ride it.
+// - The controls are the app's own Compose (play/pause, seek,
+//   position/length). The payload's indexed length stands in
+//   until the stream reports its own duration. A playback
+//   error renders the honest error line in the card — one
+//   source, no fallback to invent.
+// ---------------------------------------------------------------------------
+
+@Composable
+fun LessonAudioPlayer(
+    audio: net.sentinelsafeguard.academyapp.data.AudioInfo,
+    reduced: Boolean,
+) {
+    val context = LocalContext.current
+    val player = remember(audio.url) {
+        androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
+            setMediaItem(androidx.media3.common.MediaItem.fromUri(audio.url))
+            prepare()
+        }
+    }
+    var playing by remember(audio.url) { mutableStateOf(false) }
+    var positionMs by remember(audio.url) { mutableStateOf(0L) }
+    var durationMs by remember(audio.url) { mutableStateOf(audio.seconds.toLong() * 1000L) }
+    var failed by remember(audio.url) { mutableStateOf(false) }
+    var seeking by remember(audio.url) { mutableStateOf(false) }
+    var seekFraction by remember(audio.url) { mutableStateOf(0f) }
+
+    DisposableEffect(player) {
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                failed = true
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    // Pause on background, exactly like the video pane: the
+    // app going away stops playback; resuming is deliberate.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) player.pause()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    // The position poll: the one clock the controls read.
+    // Runs only while this player is composed.
+    LaunchedEffect(player) {
+        while (true) {
+            playing = player.isPlaying
+            if (!seeking) {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+                val d = player.duration
+                if (d > 0L) durationMs = d
+            }
+            kotlinx.coroutines.delay(250L)
+        }
+    }
+    if (failed) {
+        ErrorLine(stringResource(R.string.audio_playback_error))
+        return
+    }
+    val shownPositionMs = if (seeking) (seekFraction * durationMs).toLong() else positionMs
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(SentinelGreen)
+                    .clickable {
+                        if (player.playbackState ==
+                            androidx.media3.common.Player.STATE_ENDED
+                        ) {
+                            player.seekTo(0L)
+                        }
+                        if (player.isPlaying) player.pause() else player.play()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = stringResource(
+                        if (playing) R.string.audio_pause else R.string.audio_play,
+                    ),
+                    tint = SentinelOnGreen,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = stringResource(
+                    R.string.audio_position,
+                    net.sentinelsafeguard.academyapp.data
+                        .formatAudioDuration((shownPositionMs / 1000L).toInt()),
+                    net.sentinelsafeguard.academyapp.data
+                        .formatAudioDuration((durationMs / 1000L).toInt()),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+        Slider(
+            value = if (seeking) seekFraction else net.sentinelsafeguard.academyapp.data
+                .audioProgressFraction(positionMs, durationMs),
+            onValueChange = { v ->
+                seeking = true
+                seekFraction = v
+            },
+            onValueChangeFinished = {
+                if (durationMs > 0L) {
+                    player.seekTo((seekFraction * durationMs).toLong())
+                }
+                seeking = false
+            },
+            enabled = durationMs > 0L,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

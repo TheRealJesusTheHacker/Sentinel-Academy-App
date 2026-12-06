@@ -68,6 +68,9 @@ private sealed interface Detail {
     data class Lab(val track: String, val course: String) : Detail
     data class Video(val video: net.sentinelsafeguard.academyapp.data.VideoInfo) : Detail
     data class Paywall(val trackSlug: String) : Detail
+    data object FlashcardsHome : Detail
+    data class FlashcardDeck(val track: String, val course: String) : Detail
+    data object FlashcardQueue : Detail
 }
 
 @Composable
@@ -128,6 +131,9 @@ fun AppRoot() {
             is Detail.Lesson -> Detail.Road(d.track)
             is Detail.Lab -> Detail.Road(d.track)
             is Detail.Paywall -> Detail.Road(d.trackSlug)
+            is Detail.FlashcardDeck -> Detail.FlashcardsHome
+            is Detail.FlashcardQueue -> Detail.FlashcardsHome
+            is Detail.FlashcardsHome -> null
             is Detail.Video -> videoReturn
             is Detail.Exam -> {
                 vm.clearExam()
@@ -193,6 +199,7 @@ fun AppRoot() {
                                 onOpenVideo = openVideo,
                                 onOpenLab = { t, c -> detail = Detail.Lab(t, c) },
                                 onOpenPaywall = { t -> detail = Detail.Paywall(t) },
+                                onResume = openResume,
                             )
                             is Detail.Paywall -> ExpertPaywallScreen(
                                 vm = vm,
@@ -230,6 +237,15 @@ fun AppRoot() {
                                 // to sign-in before this can render.
                                 LoadingBlock()
                             }
+                            is Detail.FlashcardsHome, is Detail.FlashcardDeck,
+                            is Detail.FlashcardQueue -> {
+                                // Flashcards need an account (the
+                                // endpoints answer 401 to guests);
+                                // guests have no path here — the
+                                // entry points live on Home, which
+                                // guest browsing never shows.
+                                LoadingBlock()
+                            }
                             null -> TracksScreen(vm, reduced) { t: Track ->
                                 detail = Detail.Road(t.slug)
                             }
@@ -258,6 +274,7 @@ fun AppRoot() {
                                 onOpenVideo = openVideo,
                                 onOpenLab = { t, c -> detail = Detail.Lab(t, c) },
                                 onOpenPaywall = { t -> detail = Detail.Paywall(t) },
+                                onResume = openResume,
                             )
                             is Detail.Paywall -> ExpertPaywallScreen(
                                 vm = vm,
@@ -302,11 +319,32 @@ fun AppRoot() {
                                     tab = Tab.CERTS
                                 },
                             )
+                            is Detail.FlashcardsHome -> FlashcardsHomeScreen(
+                                vm = vm,
+                                reduced = reduced,
+                                onBack = { detail = null },
+                                onOpenDeck = { t, c -> detail = Detail.FlashcardDeck(t, c) },
+                                onOpenQueue = { detail = Detail.FlashcardQueue },
+                                onOpenPaywall = { t -> detail = Detail.Paywall(t) },
+                            )
+                            is Detail.FlashcardDeck -> FlashcardDeckScreen(
+                                vm = vm,
+                                trackSlug = d.track,
+                                courseSlug = d.course,
+                                reduced = reduced,
+                                onBack = { detail = Detail.FlashcardsHome },
+                            )
+                            is Detail.FlashcardQueue -> FlashcardQueueScreen(
+                                vm = vm,
+                                reduced = reduced,
+                                onBack = { detail = Detail.FlashcardsHome },
+                            )
                             null -> when (tab) {
                                 Tab.HOME -> HomeScreen(
                                     vm, reduced,
                                     onOpenRoad = { t: Track -> detail = Detail.Road(t.slug) },
                                     onResume = openResume,
+                                    onOpenFlashcards = { detail = Detail.FlashcardsHome },
                                 )
                                 Tab.TRACKS -> TracksScreen(vm, reduced) { t: Track ->
                                     detail = Detail.Road(t.slug)

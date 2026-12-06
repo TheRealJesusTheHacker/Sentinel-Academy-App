@@ -36,6 +36,7 @@ val sharedUiAndData = listOf(
     "ui/Components.kt",
     "ui/Confetti.kt",
     "ui/ExamScreen.kt",
+    "ui/FlashcardsScreen.kt",
     "ui/HomeScreens.kt",
     "ui/LearningScreens.kt",
     "ui/LessonScreen.kt",

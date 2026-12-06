@@ -119,6 +119,41 @@ fun VideoCard(
     }
 }
 
+/** The lesson's listen-mode card (Wave 6, app 1.6.0): the
+ *  heading, the narration's length when the server stated
+ *  one, and the platform player seam. The card exists only
+ *  when the lesson payload carried audio — which the server
+ *  only sends past its entitlement gate — so, like the video
+ *  card, it carries no lock state of its own. */
+@Composable
+fun AudioCard(
+    audio: net.sentinelsafeguard.academyapp.data.AudioInfo,
+    reduced: Boolean,
+) {
+    SentinelCard(modifier = Modifier.fillMaxWidth()) {
+        SectionLabel(stringResource(R.string.audio_section))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.audio_listen),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        if (audio.seconds > 0) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(
+                    R.string.audio_length,
+                    net.sentinelsafeguard.academyapp.data.formatAudioDuration(audio.seconds),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = SentinelMuted,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        LessonAudioPlayer(audio = audio, reduced = reduced)
+    }
+}
+
 @Composable
 fun VideoPlayerScreen(video: VideoInfo, reduced: Boolean, onBack: () -> Unit) {
     val openUrl = rememberUrlOpener()
@@ -619,6 +654,90 @@ fun ExpertPaywallScreen(
             style = MaterialTheme.typography.bodySmall,
             color = SentinelMuted,
         )
+    }
+}
+
+/** The owned-state welcome (Wave 1's app-side follow-up,
+ *  shipped in 1.6.0): the paywall surface's entitled twin.
+ *  Where the web unlock page greets an entitled member with
+ *  gratitude and a live-counted inventory, the app's road for
+ *  an entitled paid track opens with this card: the Expert
+ *  Member marker, the thank-you, and what the member owns —
+ *  counted live from the catalog payload itself (courses,
+ *  lessons, labs, the final's bank/draw/minutes/pass mark),
+ *  never from figures baked into the client. When /api/me
+ *  carries a resume entry for this track, the card offers the
+ *  web's second button too: pick up where you left off. No
+ *  money-back language anywhere — the owner's ruling. */
+@Composable
+fun ExpertWelcomeCard(
+    vm: AcademyViewModel,
+    track: net.sentinelsafeguard.academyapp.data.Track,
+    reduced: Boolean,
+    onResume: (ResumeItem) -> Unit = {},
+) {
+    val inventory = net.sentinelsafeguard.academyapp.data.expertInventory(track) ?: return
+    SentinelCard(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(SentinelContainer)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.welcome_member_pill),
+                style = MaterialTheme.typography.labelMedium,
+                color = SentinelGreen,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.welcome_expert_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.welcome_expert_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(
+                R.string.welcome_counts,
+                inventory.coreCourses,
+                inventory.electives,
+                inventory.lessons,
+                inventory.labs,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelMuted,
+        )
+        track.final?.let { fin ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(
+                    R.string.welcome_final,
+                    fin.bankQuestions,
+                    fin.draw,
+                    fin.minutes,
+                    fin.passPct,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = SentinelMuted,
+            )
+        }
+        val resumeItem = vm.me?.resume?.firstOrNull { it.track == track.slug }
+        if (resumeItem != null) {
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton(
+                text = stringResource(R.string.welcome_resume_cta),
+                reduced = reduced,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onResume(resumeItem) },
+            )
+        }
     }
 }
 

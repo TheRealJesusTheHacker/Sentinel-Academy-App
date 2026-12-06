@@ -750,3 +750,201 @@ fun confettiStep(p: ConfettiPiece, dtSeconds: Float): ConfettiPiece {
  *  parchment text tone. No amber (attention-only in this theme),
  *  no purple (ever). */
 const val CONFETTI_COLOR_COUNT: Int = 4
+
+// ---------------------------------------------------------------------------
+// Wave 6 surfaces in the app (1.6.0): listen mode + flashcards
+// + the owned-state Expert welcome.
+//
+// The server side of all three shipped in Wave 6 (2026-12-06):
+// lesson payloads carry `audio`, catalog lessons carry
+// `has_audio`, and the flashcard endpoints carry the decks,
+// the daily queue and the mark rule. The pure halves here are
+// the same shape as the rest of this file: tolerant parsers
+// (an additive field that is absent or malformed degrades to
+// "no audio / no card", never a crash or a phantom feature)
+// and presentation math only. The flashcard RULES — due-ness,
+// streaks, retirement — are the server's; nothing here
+// re-derives them.
+// ---------------------------------------------------------------------------
+
+/** Lesson payload `audio` object -> the model. The URL must
+ *  pass the standing stream rule (https on exactly
+ *  sentinelsafeguard.net — the audio files live under
+ *  /media/academy/audio/ on that host) or the whole object
+ *  drops to null: a lesson with an unusable audio value
+ *  behaves exactly like a lesson with no audio. [seconds]
+ *  defaults to 0 (length unknown; the player reads it from
+ *  the stream) and never goes negative. */
+fun audioFromMap(m: Map<String, Any?>?): AudioInfo? {
+    if (m == null) return null
+    val url = streamUrlFromWire(m["url"]) ?: return null
+    val seconds = (m["seconds"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+    return AudioInfo(url = url, seconds = seconds)
+}
+
+/** Audio lengths print as m:ss under an hour and h:mm:ss at
+ *  or past it (a narrated lesson runs minutes, but the format
+ *  must not degrade into "74:25" if one ever runs long).
+ *  Negative input reads as zero. */
+fun formatAudioDuration(totalSeconds: Int): String {
+    val s = totalSeconds.coerceAtLeast(0)
+    return if (s >= 3600) {
+        "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
+    } else {
+        "%d:%02d".format(s / 60, s % 60)
+    }
+}
+
+/** The audio seek bar's fill fraction: position over duration,
+ *  clamped to 0..1. An unknown duration (0 or negative — the
+ *  stream has not reported one yet) reads as 0, never as a
+ *  divide-by-zero or a phantom full bar. */
+fun audioProgressFraction(positionMs: Long, durationMs: Long): Float =
+    if (durationMs <= 0L) 0f
+    else (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+
+/** The flashcard state vocabulary the server speaks; anything
+ *  else in a state field degrades to "new" (the card renders
+ *  as unstudied — the conservative reading, and the next mark
+ *  re-establishes the truth server-side). */
+private val FLASHCARD_STATES = setOf("new", "learning", "known")
+
+private fun flashcardStateFromWire(raw: Any?): String =
+    (raw as? String)?.takeIf { it in FLASHCARD_STATES } ?: "new"
+
+/** One deck card from the wire. A card without a usable index
+ *  is dropped (it could never be marked — the mark call names
+ *  cards by index); term/def default to empty rather than
+ *  disqualifying the card. */
+fun flashcardFromMap(m: Map<*, *>?): Flashcard? {
+    if (m == null) return null
+    val index = (m["index"] as? Number)?.toInt() ?: return null
+    if (index < 0) return null
+    return Flashcard(
+        index = index,
+        term = m["term"] as? String ?: "",
+        def = m["def"] as? String ?: "",
+        state = flashcardStateFromWire(m["state"]),
+        knownStreak = (m["known_streak"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+        dueDay = (m["due_day"] as? Number)?.toInt() ?: 0,
+    )
+}
+
+/** GET /api/app/flashcards body -> the deck model. Requires
+ *  the track + course the deck belongs to (a deck that cannot
+ *  name its own course can never be marked against); cards
+ *  keep the server's order. [total] is the server's count
+ *  when it sent one, else the parsed cards' own count. */
+fun flashcardDeckFromMap(m: Map<String, Any?>?): FlashcardDeck? {
+    if (m == null) return null
+    val track = (m["track"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+    val course = (m["course"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+    val rawCards = m["cards"] as? List<*> ?: emptyList<Any?>()
+    val cards = rawCards.mapNotNull { flashcardFromMap(it as? Map<*, *>) }
+    return FlashcardDeck(
+        track = track,
+        trackName = m["track_name"] as? String ?: "",
+        course = course,
+        courseTitle = m["course_title"] as? String ?: "",
+        cards = cards,
+        total = (m["total"] as? Number)?.toInt() ?: cards.size,
+    )
+}
+
+/** GET /api/app/flashcards/queue body -> the queue model. An
+ *  item must name its track, course and card index (a mark
+ *  needs all three) or it is dropped; the term/def ride
+ *  along for the study session. */
+fun flashcardQueueFromMap(m: Map<String, Any?>?): FlashcardQueue? {
+    if (m == null) return null
+    val rawItems = m["items"] as? List<*> ?: emptyList<Any?>()
+    val items = rawItems.mapNotNull { raw ->
+        val im = raw as? Map<*, *> ?: return@mapNotNull null
+        val track = (im["track"] as? String)?.takeIf { it.isNotBlank() }
+            ?: return@mapNotNull null
+        val course = (im["course"] as? String)?.takeIf { it.isNotBlank() }
+            ?: return@mapNotNull null
+        val index = (im["index"] as? Number)?.toInt() ?: return@mapNotNull null
+        if (index < 0) return@mapNotNull null
+        FlashcardQueueItem(
+            track = track,
+            trackName = im["track_name"] as? String ?: "",
+            course = course,
+            courseTitle = im["course_title"] as? String ?: "",
+            index = index,
+            term = im["term"] as? String ?: "",
+            def = im["def"] as? String ?: "",
+        )
+    }
+    return FlashcardQueue(
+        items = items,
+        total = (m["total"] as? Number)?.toInt() ?: items.size,
+        day = (m["day"] as? Number)?.toInt() ?: 0,
+    )
+}
+
+/** POST /api/app/flashcards/mark body -> the confirmed mark.
+ *  Requires the card index and a state in the server's
+ *  vocabulary (a 200 that confirms neither is not a mark the
+ *  UI may apply — the DA-4 rule, same as lab completion). */
+fun flashcardMarkFromMap(m: Map<String, Any?>?): FlashcardMark? {
+    if (m == null) return null
+    val index = (m["index"] as? Number)?.toInt() ?: return null
+    if (index < 0) return null
+    val state = (m["state"] as? String)?.takeIf { it in FLASHCARD_STATES } ?: return null
+    return FlashcardMark(
+        index = index,
+        state = state,
+        knownStreak = (m["known_streak"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+        dueDay = (m["due_day"] as? Number)?.toInt() ?: 0,
+        queueTotal = (m["queue_total"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+    )
+}
+
+/** How many of a deck's cards the server counts as retired
+ *  ("known") — the deck screen's progress line. Read off the
+ *  server's states, never off local marks. */
+fun deckKnownCount(cards: List<Flashcard>): Int = cards.count { it.state == "known" }
+
+/** The study session's entry point: the position (in deck
+ *  order) of the first card that is not retired, or null when
+ *  every card is known — the deck is then complete, and the
+ *  session has nothing to ask. */
+fun firstStudyIndex(cards: List<Flashcard>): Int? =
+    cards.indices.firstOrNull { cards[it].state != "known" }
+
+/** The study session's advance: the next position after
+ *  [current] whose card is not retired, wrapping to the start
+ *  of the deck; null when no un-retired card remains. The
+ *  session calls this AFTER applying the server's confirmed
+ *  mark, so a card just retired is skipped by the same read. */
+fun nextStudyIndex(cards: List<Flashcard>, current: Int): Int? {
+    if (cards.isEmpty()) return null
+    val order = (1 until cards.size).map { (current + it) % cards.size }
+    return order.firstOrNull { cards[it].state != "known" }
+}
+
+/** What an entitled Expert member owns, counted live from the
+ *  catalog payload the app already holds (the app-side twin
+ *  of the web unlock page's live-counted welcome, Wave 1):
+ *  core vs elective courses, total lessons, hands-on labs.
+ *  Null for a free track — the welcome exists only where
+ *  something was unlocked. The counts are the payload's own
+ *  (course lesson_count, the lab object's presence); nothing
+ *  is estimated. */
+data class ExpertInventory(
+    val coreCourses: Int,
+    val electives: Int,
+    val lessons: Int,
+    val labs: Int,
+)
+
+fun expertInventory(track: Track): ExpertInventory? {
+    if (track.access != "paid") return null
+    return ExpertInventory(
+        coreCourses = track.courses.count { !it.elective },
+        electives = track.courses.count { it.elective },
+        lessons = track.courses.sumOf { it.lessonCount },
+        labs = track.courses.count { it.lab != null },
+    )
+}

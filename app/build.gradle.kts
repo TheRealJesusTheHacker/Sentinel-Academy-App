@@ -155,8 +155,45 @@ android {
         //     download machinery rides the Media3 1.5.1 modules
         //     already pinned (exoplayer / datasource /
         //     database); verification metadata untouched.
-        versionCode = 13
-        versionName = "1.5.1"
+        // 1.6.0 (2026-12-06, Academy Wave 6 app surface +
+        //     Wave 1 follow-up): listen mode, flashcards, and
+        //     the owned-state Expert welcome.
+        //     - LISTEN MODE: lessons whose payload carries the
+        //       Wave 6 `audio` object (the narration MP3 + its
+        //       indexed length, gated server-side exactly like
+        //       the video overlay) gain an audio card with a
+        //       native Media3 player — the app's own Compose
+        //       controls (play/pause, seek, position/length).
+        //       The URL survives parsing only through the same
+        //       streamUrlAllowed rule as every stream (https
+        //       on exactly sentinelsafeguard.net). Foreground
+        //       playback only — this codebase has no
+        //       media-session service, so there are no
+        //       background/lock-screen controls; the player
+        //       pauses on background and releases with the
+        //       lesson, the video pane's discipline. Audio is
+        //       STREAMED: the 1.5.0 download machinery keys on
+        //       course videos and does not fit audio lessons,
+        //       so they do not ride it (recorded limit).
+        //     - FLASHCARDS: the glossary decks, the daily
+        //       review queue and the mark rule are the
+        //       server's (Wave 6 endpoints); the app renders
+        //       the confirmed state and never computes
+        //       due-ness, streaks or retirement. Home carries
+        //       the due-count card; Expert decks route a 402
+        //       to the paywall like every other Expert gate.
+        //     - WELCOME: an entitled Expert road opens with
+        //       the member welcome — gratitude, the Expert
+        //       Member marker, and the inventory counted live
+        //       from the catalog payload (the web unlock
+        //       page's standard, Wave 1 item 2's app-side
+        //       follow-up). No money-back language anywhere.
+        //     Desktop twin compiles (its audio seam is the
+        //     system-player handoff, like its video pane).
+        //     No new dependencies; verification metadata
+        //     untouched; manifest unchanged.
+        versionCode = 14
+        versionName = "1.6.0"
     }
 
     signingConfigs {

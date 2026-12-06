@@ -222,6 +222,7 @@ fun HomeScreen(
     reduced: Boolean,
     onOpenRoad: (Track) -> Unit,
     onResume: (ResumeItem) -> Unit = {},
+    onOpenFlashcards: () -> Unit = {},
 ) {
     val entrance = rememberListEntrance(active = vm.catalog != null, reduced = reduced)
     LazyColumn(
@@ -241,6 +242,14 @@ fun HomeScreen(
             if (!vm.me?.resume.isNullOrEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 ContinueLearningCard(vm, reduced, onResume)
+            }
+            // Flashcards (Wave 6, app 1.6.0): the due-count
+            // card — renders for a signed-in learner (the card
+            // itself checks), straight into the deck browser
+            // and the daily review queue.
+            if (vm.me != null) {
+                Spacer(Modifier.height(16.dp))
+                FlashcardsHomeCard(vm, reduced, onOpenFlashcards)
             }
             Spacer(Modifier.height(20.dp))
             SectionLabel(stringResource(R.string.home_my_tracks))
@@ -331,6 +340,7 @@ fun TrackRoadScreen(
     onOpenVideo: (VideoInfo) -> Unit = {},
     onOpenLab: (track: String, course: String) -> Unit = { _, _ -> },
     onOpenPaywall: (track: String) -> Unit = {},
+    onResume: (ResumeItem) -> Unit = {},
 ) {
     val track = vm.catalog?.tracks?.firstOrNull { it.slug == trackSlug }
     // Expert paywall (1.4.0): on a server-locked track every
@@ -389,6 +399,17 @@ fun TrackRoadScreen(
             Spacer(Modifier.height(16.dp))
             if (track.locked) {
                 ExpertLockBanner(track, reduced) { onOpenPaywall(track.slug) }
+                Spacer(Modifier.height(16.dp))
+            }
+            // Owned-state welcome (1.6.0): an entitled paid
+            // track opens with the member welcome — gratitude
+            // + the live-counted inventory (ExpertWelcomeCard
+            // renders nothing for a free track; the pure
+            // expertInventory rule is the gate).
+            if (!track.locked && vm.isSignedIn() &&
+                net.sentinelsafeguard.academyapp.data.expertInventory(track) != null
+            ) {
+                ExpertWelcomeCard(vm, track, reduced, onResume)
                 Spacer(Modifier.height(16.dp))
             }
             SectionLabel(stringResource(R.string.road_core))

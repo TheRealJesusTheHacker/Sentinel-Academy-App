@@ -292,4 +292,56 @@
     <string name="downloads_entitlement_note">Downloads are yours to keep while your account holds the track. If your account loses Expert access, Expert downloads are removed automatically the next time the catalog refreshes.</string>
     <string name="downloads_channel_name">Video downloads</string>
     <string name="downloads_android_only">Downloads live in the Android app — on desktop, videos stream or open in your system player instead.</string>
+
+    <!-- Listen mode (Wave 6, app 1.6.0). The length figure is
+         formatted by formatAudioDuration; the strings only
+         wrap it. -->
+    <string name="audio_section">LESSON AUDIO</string>
+    <string name="audio_listen">Listen to this lesson</string>
+    <string name="audio_length">Audio · %1$s</string>
+    <string name="audio_play">Play</string>
+    <string name="audio_pause">Pause</string>
+    <string name="audio_position">%1$s / %2$s</string>
+    <string name="audio_playback_error">This lesson\'s audio couldn\'t play. Check your connection and try again.</string>
+    <string name="audio_open_external">Open the audio</string>
+
+    <!-- Glossary flashcards (Wave 6, app 1.6.0). Every count
+         arrives from the server (deck totals, the queue
+         total, confirmed marks); the strings only wrap it. -->
+    <string name="flashcards_title">FLASHCARDS</string>
+    <string name="flashcards_home_body">Glossary flashcards from your courses, with a daily review queue.</string>
+    <string name="flashcards_due">%1$d cards due for review</string>
+    <string name="flashcards_due_none">Nothing due today — study a deck to keep the cards coming.</string>
+    <string name="flashcards_open_cta">Open flashcards</string>
+    <string name="flashcards_queue_title">TODAY\'S REVIEW QUEUE</string>
+    <string name="flashcards_review_cta">Review today\'s queue</string>
+    <string name="flashcards_browse_title">STUDY A DECK</string>
+    <string name="flashcards_study_cta">Study deck</string>
+    <string name="flashcards_locked_note">Expert decks open with the Expert track.</string>
+    <string name="flashcards_rule_note">Mark a card still learning and it comes back tomorrow. Mark it known twice in a row and it retires.</string>
+    <string name="flashcards_tap_flip">Tap the card to see the definition</string>
+    <string name="flashcards_still_learning">Still learning</string>
+    <string name="flashcards_know">I know this</string>
+    <string name="flashcards_progress">Card %1$d of %2$d</string>
+    <string name="flashcards_known_count">%1$d known</string>
+    <string name="flashcards_state_new">New</string>
+    <string name="flashcards_state_learning">Still learning</string>
+    <string name="flashcards_state_known">Known</string>
+    <string name="flashcards_deck_done">Deck complete — every card is marked known. Nicely done.</string>
+    <string name="flashcards_session_done">That\'s the end of this session.</string>
+    <string name="flashcards_study_again">Study again</string>
+    <string name="flashcards_queue_done">Your review queue is clear. Anything you mark still learning comes back tomorrow.</string>
+    <string name="flashcards_queue_empty">Your review queue is empty right now.</string>
+    <string name="flashcards_deck_empty">This course has no glossary cards yet.</string>
+
+    <!-- Owned-state Expert welcome (Wave 1 follow-up, app
+         1.6.0). The counts are computed live from the catalog
+         payload (expertInventory); the strings only wrap
+         them. No money-back language — the owner's ruling. -->
+    <string name="welcome_member_pill">EXPERT MEMBER</string>
+    <string name="welcome_expert_title">Thank you — Expert is yours</string>
+    <string name="welcome_expert_body">Your one payment unlocked the whole Expert track for your account, permanently — every course, lab and the final assessment on this road. Thank you for backing your own training; we\'re glad you\'re here.</string>
+    <string name="welcome_counts">%1$d core courses · %2$d electives · %3$d lessons · %4$d hands-on labs</string>
+    <string name="welcome_final">Final assessment: a %1$d-question bank, %2$d drawn, %3$d minutes, pass at %4$d%%</string>
+    <string name="welcome_resume_cta">Pick up where you left off</string>
 </resources>
