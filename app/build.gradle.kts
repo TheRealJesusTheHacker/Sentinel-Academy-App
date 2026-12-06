@@ -192,8 +192,43 @@ android {
         //     system-player handoff, like its video pane).
         //     No new dependencies; verification metadata
         //     untouched; manifest unchanged.
-        versionCode = 14
-        versionName = "1.6.0"
+        // 1.6.1 (2026-12-06): the fullscreen rotation glitch
+        //     fix (owner's phone report on 1.6.0: lesson video
+        //     fine inline, glitchy turning to fullscreen).
+        //     Diagnosis (code-level; the app is FLAG_SECURE so
+        //     no screenshots exist): the PlayerView was never
+        //     re-parented or recreated (1.5.1's shape-stable
+        //     composition holds), and the fullscreen state
+        //     machine's logic is sound — the defects were the
+        //     SURFACE and the TIMING. (1) Media3's PlayerView
+        //     defaults to a SurfaceView, whose picture lives in
+        //     a separate window layer that lags the layout and
+        //     is torn down/recreated at the new size across
+        //     the rotation. (2) Orientation reports were
+        //     applied from a LaunchedEffect, one frame after
+        //     the rotation's own composition, so a full frame
+        //     of the inline pane inside the landscape window
+        //     composed first and the fullscreen shape landed
+        //     as a second relayout, with the immersive bar
+        //     hide resizing the window a third time.
+        //     Fixes: the pane's PlayerView is inflated from
+        //     res/layout/player_view.xml with
+        //     surface_type="texture_view" (Media3 1.5.1 has
+        //     no programmatic setter; a TextureView renders
+        //     in the view hierarchy and rescales smoothly),
+        //     still ONE view instance for the pane's life; and
+        //     orientation settles SYNCHRONOUSLY during
+        //     composition via the new pure
+        //     playerFullscreenSettle, so rotation + shape
+        //     change land as one layout. Everything 1.5.1 got
+        //     right is preserved (no activity recreation, no
+        //     playback restart or position loss, Back exits
+        //     fullscreen, downloaded playback on the same
+        //     path) and everything 1.6.0 added is untouched.
+        //     No new dependencies; verification metadata
+        //     untouched; manifest unchanged.
+        versionCode = 15
+        versionName = "1.6.1"
     }
 
     signingConfigs {

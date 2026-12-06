@@ -23,6 +23,23 @@ package net.sentinelsafeguard.academyapp.ui
 //   straight back in.
 // - Back in fullscreen is the exit gesture, consumed here;
 //   back anywhere else belongs to the screen's navigation.
+//
+// 1.6.1 — the settle. 1.5.1 applied orientation reports from
+// a LaunchedEffect, i.e. AFTER the composition that the
+// rotation itself caused: the first frame in the new
+// orientation was composed with the stale fullscreen state
+// (an inline 16:9 pane inside a landscape window), and the
+// fullscreen shape landed one frame later as a second,
+// separate relayout — on a SurfaceView, a visible glitch.
+// playerFullscreenSettle is the same transition consumed
+// SYNCHRONOUSLY during composition (the documented
+// adjust-state-on-input pattern): the screen keeps the last
+// settled orientation beside the state, and a report that
+// differs is applied in the very composition that delivers
+// it, so rotation and the fullscreen shape land as ONE
+// layout. A report equal to the settled orientation is not
+// new: the settle returns null and the caller changes
+// nothing.
 // ---------------------------------------------------------------------------
 
 /** Whether the platform seam should hold the activity in
@@ -95,3 +112,26 @@ private fun playerFullscreenExit(
         fullscreen = false,
         suppressAutoUntilPortrait = isLandscape,
     )
+
+/** The composition-time settle (1.6.1): consume an
+ *  orientation report in the composition that delivers it.
+ *  [settledLandscape] is the last orientation the machine
+ *  settled (null before the first report). A report that
+ *  differs is applied through playerFullscreenOnOrientation
+ *  and the pair (new state, settled orientation) returned; a
+ *  report equal to the settled orientation is not new and
+ *  returns null, so the caller leaves its state untouched.
+ *  Note the suppressed case: the orientation transition
+ *  still returns the (unchanged) state with the new settled
+ *  orientation — the report WAS consumed, or every later
+ *  composition would re-consume it. */
+fun playerFullscreenSettle(
+    state: PlayerFullscreenState,
+    settledLandscape: Boolean?,
+    isLandscape: Boolean,
+): Pair<PlayerFullscreenState, Boolean>? =
+    if (settledLandscape == isLandscape) {
+        null
+    } else {
+        playerFullscreenOnOrientation(state, isLandscape) to isLandscape
+    }

@@ -171,8 +171,23 @@ fun VideoPlayerScreen(video: VideoInfo, reduced: Boolean, onBack: () -> Unit) {
     // rotation or a fullscreen change.
     var fs by remember(video) { mutableStateOf(PlayerFullscreenState()) }
     val isLandscape = rememberIsLandscape()
-    LaunchedEffect(isLandscape) {
-        fs = playerFullscreenOnOrientation(fs, isLandscape)
+    // The settle (1.6.1): an orientation report is consumed
+    // in the composition that delivers it, not in an effect
+    // after it. 1.5.1's LaunchedEffect ran one frame late —
+    // the rotation composed a full frame of the INLINE pane
+    // inside the landscape window first, then the fullscreen
+    // shape landed as a second relayout, and on the player's
+    // surface that read as a glitch. Writing the settled
+    // state during composition (the documented
+    // adjust-state-on-input pattern) makes the rotation and
+    // the shape change ONE layout. [settledLandscape] is the
+    // last orientation the machine consumed; toggle and Back
+    // write [fs] directly and never touch it — orientation
+    // reports only ever flow through the settle.
+    var settledLandscape by remember(video) { mutableStateOf<Boolean?>(null) }
+    playerFullscreenSettle(fs, settledLandscape, isLandscape)?.let { (next, settled) ->
+        fs = next
+        settledLandscape = settled
     }
     PlatformPlayerDisplayEffects(
         fullscreen = fs.fullscreen,

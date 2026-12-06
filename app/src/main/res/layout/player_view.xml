@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The video pane's PlayerView (1.6.1), inflated by
+  VideoPlayerPane in Platform.kt. This layout exists for ONE
+  attribute: surface_type="texture_view".
+
+  Media3's PlayerView defaults to a SurfaceView, and 1.5.1
+  has no programmatic surface-type setter — the choice can
+  only be made at inflation. A SurfaceView's picture lives in
+  a separate window layer punched through the app's window;
+  on the fullscreen rotation it resizes a beat behind the
+  view hierarchy and its surface is torn down and recreated
+  at the new size, which is exactly the glitch the owner
+  reported on 1.5.1/1.6.0 (black flash / tearing / jumping
+  picture when turning the phone sideways). A TextureView
+  renders inside the view hierarchy and rescales with its
+  layout, so the rotation is one smooth change. Everything
+  else about the view (controller, fullscreen button, player
+  assignment) is set in code, as before.
+-->
+<androidx.media3.ui.PlayerView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    app:surface_type="texture_view" />

@@ -5,6 +5,7 @@ import net.sentinelsafeguard.academyapp.ui.PlayerOrientationRequest
 import net.sentinelsafeguard.academyapp.ui.playerFullscreenOnBack
 import net.sentinelsafeguard.academyapp.ui.playerFullscreenOnOrientation
 import net.sentinelsafeguard.academyapp.ui.playerFullscreenOnToggle
+import net.sentinelsafeguard.academyapp.ui.playerFullscreenSettle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -142,5 +143,95 @@ class PlayerFullscreenLogicTest {
         assertTrue(s != null)
         assertFalse(s!!.fullscreen)
         assertEquals(PlayerOrientationRequest.NONE, s.orientationRequest)
+    }
+
+    // -- The settle (1.6.1): orientation reports are consumed
+    // in the composition that delivers them, exactly once
+    // each. The settled marker is what makes "exactly once"
+    // true: a repeated report is not new and changes nothing,
+    // so the composition can ask on every pass safely.
+
+    @Test
+    fun settleFirstReportAppliesImmediately() {
+        // The screen opens already landscape (or rotates
+        // before any settle): the very first report settles
+        // in the same composition — fullscreen from frame one.
+        val r = playerFullscreenSettle(PlayerFullscreenState(), null, true)
+        assertTrue(r != null)
+        assertTrue(r!!.first.fullscreen)
+        assertEquals(true, r.second)
+        val p = playerFullscreenSettle(PlayerFullscreenState(), null, false)
+        assertTrue(p != null)
+        assertFalse(p!!.first.fullscreen)
+        assertEquals(false, p.second)
+    }
+
+    @Test
+    fun settleRepeatReportIsNotNew() {
+        val first = playerFullscreenSettle(PlayerFullscreenState(), null, true)!!
+        // The same landscape report delivered again (every
+        // recomposition asks) must not re-apply or disturb
+        // the state.
+        assertNull(playerFullscreenSettle(first.first, first.second, true))
+        val portrait = playerFullscreenSettle(first.first, first.second, false)!!
+        assertNull(playerFullscreenSettle(portrait.first, portrait.second, false))
+    }
+
+    @Test
+    fun settleRotationRoundTrip() {
+        var state = PlayerFullscreenState()
+        var settled: Boolean? = null
+        // Portrait open.
+        playerFullscreenSettle(state, settled, false)?.let {
+            state = it.first; settled = it.second
+        }
+        assertFalse(state.fullscreen)
+        // Turn sideways: enters fullscreen in the same pass.
+        playerFullscreenSettle(state, settled, true)?.let {
+            state = it.first; settled = it.second
+        }
+        assertTrue(state.fullscreen)
+        // Turn back: inline again, state fully reset.
+        playerFullscreenSettle(state, settled, false)?.let {
+            state = it.first; settled = it.second
+        }
+        assertEquals(PlayerFullscreenState(), state)
+        assertEquals(false, settled)
+    }
+
+    @Test
+    fun settleConsumesReportEvenWhenSuppressed() {
+        // Manual exit while landscape arms the suppression;
+        // the device never moved, so the NEXT landscape report
+        // is the same orientation the machine already settled
+        // — and when a genuinely new landscape report does
+        // arrive after a portrait interlude, the suppression
+        // path returns the unchanged state but the settle must
+        // still mark the report consumed.
+        val inFs = playerFullscreenOnOrientation(PlayerFullscreenState(), true)
+        val exited = playerFullscreenOnToggle(inFs, true)
+        assertTrue(exited.suppressAutoUntilPortrait)
+        val r = playerFullscreenSettle(exited, false, true)
+        assertTrue(r != null)
+        assertFalse(r!!.first.fullscreen)
+        assertTrue(r.first.suppressAutoUntilPortrait)
+        assertEquals(true, r.second)
+        // And having consumed it, the identical report is
+        // not new anymore.
+        assertNull(playerFullscreenSettle(r.first, r.second, true))
+    }
+
+    @Test
+    fun settleDoesNotDisturbManualEntry() {
+        // Manual entry from portrait (rotation-locked device):
+        // the platform hold turns the device, and the
+        // resulting landscape report settles through the
+        // orientation path — which keeps the hold and the
+        // fullscreen the button asked for.
+        val manual = playerFullscreenOnToggle(PlayerFullscreenState(), false)
+        val r = playerFullscreenSettle(manual, false, true)
+        assertTrue(r != null)
+        assertTrue(r!!.first.fullscreen)
+        assertEquals(PlayerOrientationRequest.LANDSCAPE, r.first.orientationRequest)
     }
 }

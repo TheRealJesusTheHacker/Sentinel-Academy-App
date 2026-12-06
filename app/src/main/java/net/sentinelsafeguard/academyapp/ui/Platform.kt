@@ -153,6 +153,10 @@ fun VideoPlayerPane(
     // is kept truthful by setFullscreenButtonState in the
     // view update below. The player instance is untouched by
     // either change: same player, same position, new bounds.
+    // The view itself is inflated with a TextureView surface
+    // (1.6.1, res/layout/player_view.xml): Media3's default
+    // SurfaceView is recreated across the rotation and was
+    // the visible glitch in the owner's fullscreen report.
     fullscreen: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
 ) {
@@ -278,7 +282,23 @@ fun VideoPlayerPane(
         androidx.compose.ui.viewinterop.AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                androidx.media3.ui.PlayerView(ctx).apply {
+                // Inflated from res/layout/player_view.xml
+                // for its surface_type (1.6.1): a TextureView,
+                // not Media3's default SurfaceView. The
+                // default surface lives in a separate window
+                // layer that lags and is recreated across the
+                // fullscreen rotation — the owner's reported
+                // glitch; the texture renders in the view
+                // hierarchy and rescales with the layout.
+                // Media3 1.5.1 exposes no programmatic
+                // surface-type setter, so inflation is the
+                // only route. One view instance for the pane's
+                // life: created here, never re-parented, never
+                // recreated by a rotation or a toggle.
+                val view = android.view.LayoutInflater.from(ctx)
+                    .inflate(R.layout.player_view, null) as
+                    androidx.media3.ui.PlayerView
+                view.apply {
                     useController = true
                     this.player = player
                     if (onToggleFullscreen != null) {
